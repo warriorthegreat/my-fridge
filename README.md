@@ -39,13 +39,23 @@ python3 -m http.server 8765
 
 > Service worker 需要 http 或 https 環境，直接用 `file://` 開啟不會運作。
 
-## 部署到手機
+## 線上網址
 
-1. 把整個資料夾推到 GitHub，開啟 GitHub Pages（或丟到 Cloudflare Pages）。
-2. 用 iPhone Safari 開那個網址。
-3. 點分享鈕 → 「加入主畫面」。
+<https://warriorthegreat.github.io/my-fridge/>
 
+用 iPhone Safari 開 → 分享鈕 → 「加入主畫面」。
 之後從主畫面圖示開啟就是全螢幕，沒有網址列。
+
+## 改完程式怎麼更新線上版
+
+```bash
+git add -A && git commit -m "說明改了什麼" && git push
+```
+
+推上去約一分鐘後 GitHub Pages 會自動重新建置。
+
+記得同時把 `sw.js` 裡的 `VERSION` 加一（例如 `fridge-v4` → `fridge-v5`），
+否則手機上可能還是讀到舊的快取檔案。
 
 ## 資料存在哪
 
@@ -56,7 +66,12 @@ python3 -m http.server 8765
 
 清除 Safari 網站資料會一併刪掉，所以設定頁有「匯出備份」可以存一份 JSON。
 
-## 改版注意
+## 本機測試時的注意事項
 
-改完程式碼後，把 `sw.js` 裡的 `VERSION` 加一（例如 `fridge-v1` → `fridge-v2`），
-不然手機上可能還是讀到舊的快取檔案。
+Service worker 會快取檔案，改完 CSS/JS 後在瀏覽器看不到變化是正常的。
+開發時可以在主控台跑這段清掉快取：
+
+```js
+navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister()));
+caches.keys().then(ks => ks.forEach(k => caches.delete(k)));
+```
