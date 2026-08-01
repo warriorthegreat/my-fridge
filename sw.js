@@ -1,5 +1,5 @@
 /* 離線快取：改版時把 VERSION 加一，舊快取會自動清掉 */
-const VERSION = 'fridge-v4';
+const VERSION = 'fridge-v5';
 const SHELL = [
   './',
   './index.html',
@@ -35,10 +35,25 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(
     fetch(request)
       .then((res) => {
-        const copy = res.clone();
-        caches.open(VERSION).then((c) => c.put(request, copy));
+        // 只快取成功的回應。否則伺服器暫時回 404/500 時，
+        // 那個壞回應會被存起來，之後離線一直吐給使用者。
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(VERSION).then((c) => c.put(request, copy)).catch(() => {});
+        }
         return res;
       })
-      .catch(() => caches.match(request).then((hit) => hit || caches.match('./index.html'))),
+      .catch(async () => {
+        const hit = await caches.match(request);
+        if (hit) return hit;
+
+        // 只有「開啟頁面」才退回 index.html。
+        // 圖片或 JS 找不到時就讓它正常失敗，
+        // 不然會拿到一份 HTML 當成圖片，錯誤訊息會很難懂。
+        if (request.mode === 'navigate') {
+          return (await caches.match('./index.html')) || Response.error();
+        }
+        return Response.error();
+      }),
   );
 });
