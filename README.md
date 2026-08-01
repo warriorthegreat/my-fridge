@@ -29,6 +29,7 @@
 | `manifest.json` | 讓瀏覽器知道這是可安裝的 app |
 | `sw.js` | Service worker，負責離線快取 |
 | `icons/` | 主畫面圖示 |
+| `docs/adr/` | 架構決策紀錄——為什麼這樣做、為什麼不那樣做 |
 
 ## 本機測試
 
