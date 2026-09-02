@@ -206,6 +206,12 @@ function showPane(id) {
 function openAddForm(item, returnView) {
   editingId = item ? item.id : null;
   addFormReturnView = returnView || 'view-list';
+
+  // 進來時一定要把上一次可能卡住的解析狀態清乾淨，
+  // 否則按鈕會停在 disabled 的「解析中…」，之後再也按不動
+  cancelParse();
+  resetParseButtons();
+
   fillCategorySelect();
 
   $('#view-add').querySelector('h1').textContent = item ? '編輯食材' : '新增食材';
@@ -252,6 +258,9 @@ function leaveAddForm() {
   const target = addFormReturnView;
   editingId = null;
   addFormReturnView = 'view-list';
+  // 還在跑的解析要中止，不然它稍後回來會把使用者硬拉到確認頁
+  cancelParse();
+  resetParseButtons();
   render();
   if (target === 'view-history') renderHistory();
   showView(target);
@@ -333,7 +342,7 @@ function buildPrompt(categories, fromImages) {
 }
 
 /** 呼叫 Gemini，把文字或圖片轉成品項陣列 */
-async function callGemini({ text = '', imageParts = [] }) {
+async function callGemini({ text = '', imageParts = [], signal }) {
   const categories = Object.keys(settings.shelfLife);
   const parts = [{ text: buildPrompt(categories, imageParts.length > 0) }];
 
@@ -371,6 +380,7 @@ async function callGemini({ text = '', imageParts = [] }) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal,
   });
 
   if (!res.ok) {
@@ -510,15 +520,53 @@ function toDraft(r) {
   };
 }
 
-async function runParse({ text, imageParts, statusEl, btn, emptyMsg }) {
-  const idleLabel = btn.textContent;
+/** 網路卡住時不能無限等下去，時間到就中止並告訴使用者 */
+const PARSE_TIMEOUT_MS = 60000;
+const PARSE_IDLE_LABEL = 'AI 解析';
+
+let parseAbort = null;   // 進行中的解析，離開畫面時要中止掉
+
+function setParseBusy(btn) {
   btn.disabled = true;
   btn.textContent = '解析中…';
+}
+
+/**
+ * 讓兩個解析按鈕都回到可以按的狀態。
+ * 一律用固定字串還原，不要從 DOM 讀當下的文字——
+ * 那樣一旦讀到「解析中…」就會把它永久寫回去。
+ */
+function resetParseButtons() {
+  for (const id of ['#btn-parse', '#btn-parse-image']) {
+    const btn = $(id);
+    btn.disabled = false;
+    btn.textContent = PARSE_IDLE_LABEL;
+  }
+}
+
+/** 使用者離開新增畫面時，把還在跑的解析中止掉 */
+function cancelParse() {
+  if (parseAbort) {
+    parseAbort.abort();
+    parseAbort = null;
+  }
+}
+
+async function runParse({ text, imageParts, statusEl, btn, emptyMsg }) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, PARSE_TIMEOUT_MS);
+
+  parseAbort = controller;
+  setParseBusy(btn);
   statusEl.className = 'hint';
-  statusEl.textContent = '正在請 AI 讀取，需要幾秒鐘。';
+  statusEl.textContent = `正在請 AI 讀取，最多等 ${PARSE_TIMEOUT_MS / 1000} 秒。`;
 
   try {
-    const result = await callGemini({ text, imageParts });
+    const result = await callGemini({ text, imageParts, signal: controller.signal });
+
+    // 使用者已經離開了就什麼都別做，不要把人硬拉回確認頁
+    if (controller.signal.aborted) return;
 
     if (!result.length) {
       showError(statusEl, emptyMsg);
@@ -530,10 +578,17 @@ async function runParse({ text, imageParts, statusEl, btn, emptyMsg }) {
     renderDrafts();
     showView('view-confirm');
   } catch (err) {
-    showError(statusEl, `解析失敗：${err.message}`);
+    if (timedOut) {
+      showError(statusEl, '等太久沒有回應，可能是網路不穩或圖片太大。請再按一次，或改用「貼上文字」。');
+    } else if (err.name === 'AbortError') {
+      statusEl.textContent = '';   // 使用者自己離開畫面取消的，不是錯誤
+    } else {
+      showError(statusEl, `解析失敗：${err.message}`);
+    }
   } finally {
-    btn.disabled = false;
-    btn.textContent = idleLabel;
+    clearTimeout(timer);
+    if (parseAbort === controller) parseAbort = null;
+    resetParseButtons();
   }
 }
 
@@ -566,7 +621,7 @@ async function parseImages() {
     return;
   }
 
-  btn.disabled = true;
+  setParseBusy(btn);
   statusEl.className = 'hint';
   statusEl.textContent = '正在處理圖片…';
 
@@ -574,11 +629,11 @@ async function parseImages() {
   try {
     imageParts = await Promise.all(pendingImages.map((p) => fileToImagePart(p.file)));
   } catch (err) {
-    btn.disabled = false;
+    resetParseButtons();
     showError(statusEl, `圖片讀取失敗：${err.message}`);
     return;
   }
-  btn.disabled = false;
+  // 這裡刻意讓按鈕保持 disabled 到 runParse 接手，中間沒有可以連點兩次的空窗
 
   await runParse({
     text: '',

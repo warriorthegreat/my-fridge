@@ -1,5 +1,5 @@
 /* 離線快取：改版時把 VERSION 加一，舊快取會自動清掉 */
-const VERSION = 'fridge-v6';
+const VERSION = 'fridge-v7';
 const SHELL = [
   './',
   './index.html',
