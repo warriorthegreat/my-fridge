@@ -28,7 +28,8 @@ ADR-0001 到 0007 是 **2026-08-01 回溯補寫的**，不是在各個決策當�
 
 回溯補寫是一種妥協——事後回想容易把理由講得比當初更有條理。
 但「補寫」仍然遠勝於「不寫」，只是要誠實標註，讀的人才知道該打幾分折扣。
-從 ADR-0008 起應該在決策當下就寫。
+
+ADR-0008 與 0009 是在決策當下寫的，可信度較高。
 
 ## 清單
 
@@ -36,11 +37,13 @@ ADR-0001 到 0007 是 **2026-08-01 回溯補寫的**，不是在各個決策當�
 |---|---|---|
 | [0001](0001-pwa-over-native-ios.md) | 做 PWA，不做 iOS 原生 App | 已接受 |
 | [0002](0002-localstorage-no-backend.md) | 資料只存在瀏覽器，不建後端 | 已接受 |
-| [0003](0003-ocr-outside-the-app.md) | OCR 交給使用者做，app 只收純文字 | 已接受 |
+| [0003](0003-ocr-outside-the-app.md) | OCR 交給使用者做，app 只收純文字 | **已被 0008 取代** |
 | [0004](0004-gemini-structured-output.md) | 用 Gemini 結構化輸出解析發票 | 已接受 |
 | [0005](0005-user-supplied-api-key.md) | API key 由使用者自備，存在裝置上 | 已接受 |
 | [0006](0006-no-push-notifications.md) | 不做到期推播提醒 | 已接受 |
 | [0007](0007-github-pages-public-repo.md) | 部署到 GitHub Pages，使用公開 repo | 已接受 |
+| [0008](0008-image-input-to-gemini.md) | 改由 app 直接把圖片送給 Gemini 辨識 | 已接受 |
+| [0009](0009-history-on-existing-data.md) | 消費紀錄建在既有資料上，不引入後端 | 已接受 |
 
 ## 要寫新的一份
 

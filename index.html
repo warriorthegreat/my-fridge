@@ -19,12 +19,19 @@
 <section id="view-list" class="view is-active">
   <header class="topbar">
     <h1>我的冰箱</h1>
-    <button id="btn-settings" class="icon-btn" aria-label="設定">
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8">
-        <circle cx="12" cy="12" r="3"/>
-        <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5v.2a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H2a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H8a1.6 1.6 0 0 0 1-1.5V2a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1h.2a2 2 0 1 1 0 4H21a1.6 1.6 0 0 0-1.5 1z"/>
-      </svg>
-    </button>
+    <div class="topbar-actions">
+      <button id="btn-history" class="icon-btn" aria-label="消費紀錄">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>
+        </svg>
+      </button>
+      <button id="btn-settings" class="icon-btn" aria-label="設定">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5v.2a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H2a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H8a1.6 1.6 0 0 0 1-1.5V2a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1h.2a2 2 0 1 1 0 4H21a1.6 1.6 0 0 0-1.5 1z"/>
+        </svg>
+      </button>
+    </div>
   </header>
 
   <div class="summary" id="summary" hidden></div>
@@ -51,14 +58,35 @@
   </header>
 
   <div class="tabs" id="add-tabs">
-    <button type="button" class="tab is-active" data-pane="pane-paste">貼上發票</button>
+    <button type="button" class="tab is-active" data-pane="pane-image">上傳圖片</button>
+    <button type="button" class="tab" data-pane="pane-paste">貼上文字</button>
     <button type="button" class="tab" data-pane="form-add">手動輸入</button>
   </div>
 
-  <div id="pane-paste" class="pane is-active">
+  <div id="pane-image" class="pane is-active">
+    <div class="form">
+      <input id="f-images" type="file" accept="image/*" multiple hidden>
+      <button type="button" id="btn-pick-images" class="picker-btn">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="16" rx="2"/>
+          <circle cx="8.5" cy="9.5" r="1.5"/>
+          <path d="M21 15l-5-5L5 20"/>
+        </svg>
+        <span class="picker-main">選擇訂單截圖或發票照片</span>
+        <span class="picker-sub">可一次選多張——訂單太長分次截圖時用</span>
+      </button>
+
+      <div id="image-previews" class="previews" hidden></div>
+
+      <button type="button" id="btn-parse-image" class="primary-btn">AI 解析</button>
+      <p class="hint" id="image-status"></p>
+    </div>
+  </div>
+
+  <div id="pane-paste" class="pane">
     <div class="form">
       <label class="field">
-        <span class="field-label">發票文字</span>
+        <span class="field-label">明細文字</span>
         <textarea id="f-receipt" rows="9"
           placeholder="用 iPhone 相機辨識發票上的文字，複製後貼在這裡"></textarea>
       </label>
@@ -100,9 +128,39 @@
       </label>
     </div>
 
+    <div class="field-row">
+      <label class="field">
+        <span class="field-label">總價（元）</span>
+        <input id="f-price" type="number" inputmode="numeric" min="0" step="1" placeholder="這項總共付多少">
+      </label>
+      <span class="field-spacer"></span>
+    </div>
+
+    <label class="field">
+      <span class="field-label">註解</span>
+      <input id="f-note" type="text" autocomplete="off" placeholder="例如：只吃了一半、拿去做便當">
+    </label>
+
     <p class="hint" id="expiry-hint"></p>
     <button type="submit" class="primary-btn">加入冰箱</button>
   </form>
+</section>
+
+<!-- ───────── 消費紀錄 ───────── -->
+<section id="view-history" class="view">
+  <header class="topbar">
+    <button class="text-btn" data-back>完成</button>
+    <h1>消費紀錄</h1>
+    <span class="topbar-spacer"></span>
+  </header>
+
+  <div class="range-tabs" id="range-tabs">
+    <button type="button" class="range-tab is-active" data-range="30">近 30 天</button>
+    <button type="button" class="range-tab" data-range="90">近 3 個月</button>
+    <button type="button" class="range-tab" data-range="all">全部</button>
+  </div>
+
+  <div id="history-body"></div>
 </section>
 
 <!-- ───────── 確認 AI 解析結果 ───────── -->

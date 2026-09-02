@@ -170,6 +170,134 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1
 .danger-btn    { background: var(--surface); color: var(--danger); border-color: var(--border); }
 .primary-btn:active, .secondary-btn:active, .danger-btn:active { opacity: .75; }
 
+.topbar-actions { display: flex; align-items: center; gap: 2px; }
+.field-spacer { flex: 1; }
+
+/* ── 圖片選擇 ───────────────────────────── */
+.picker-btn {
+  font: inherit;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 26px 18px;
+  background: var(--surface);
+  border: 1.5px dashed var(--border);
+  border-radius: 12px;
+  color: var(--text-dim);
+  cursor: pointer;
+  width: 100%;
+}
+.picker-btn:active { background: color-mix(in srgb, var(--surface) 88%, var(--text)); }
+.picker-main { font-size: 15px; font-weight: 600; color: var(--text); }
+.picker-sub { font-size: 12.5px; }
+
+.previews { display: flex; flex-wrap: wrap; gap: 8px; }
+.preview {
+  position: relative;
+  width: 76px; height: 96px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.preview-fallback {
+  display: flex; align-items: center; justify-content: center;
+  height: 100%; font-size: 11px; color: var(--text-dim); padding: 4px; text-align: center;
+}
+.preview-del {
+  position: absolute; top: 2px; right: 2px;
+  width: 22px; height: 22px; border: 0; border-radius: 50%;
+  background: rgba(0,0,0,.62); color: #fff;
+  font: inherit; font-size: 15px; line-height: 1;
+  cursor: pointer; display: flex; align-items: center; justify-content: center;
+}
+
+/* ── 消費紀錄 ───────────────────────────── */
+.range-tabs {
+  display: flex; gap: 6px;
+  padding: 14px 18px 4px;
+}
+.range-tab {
+  font: inherit; font-size: 13.5px; font-weight: 550;
+  padding: 7px 14px; border-radius: 999px;
+  background: var(--surface); color: var(--text-dim);
+  border: 1px solid var(--border); cursor: pointer;
+}
+.range-tab.is-active {
+  background: var(--accent); color: #fff; border-color: var(--accent);
+}
+
+.stat-grid {
+  display: flex; gap: 10px;
+  padding: 14px 18px 4px;
+}
+.stat-card {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  min-width: 0;
+}
+.stat-label { font-size: 12.5px; color: var(--text-dim); }
+.stat-value {
+  font-size: 23px; font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  margin-top: 3px;
+}
+.stat-value.is-danger { color: var(--danger); }
+.stat-sub { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+
+.hist-section { padding: 22px 18px 0; }
+.hist-title {
+  font-size: 13px; font-weight: 650; color: var(--text-dim);
+  margin: 0 0 10px;
+}
+
+.bar-row { margin-bottom: 11px; }
+.bar-head {
+  display: flex; justify-content: space-between; gap: 10px;
+  font-size: 14px; margin-bottom: 5px;
+}
+.bar-head b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.bar-track {
+  height: 7px; border-radius: 999px;
+  background: color-mix(in srgb, var(--text-dim) 16%, transparent);
+  overflow: hidden;
+}
+.bar-fill { height: 100%; border-radius: 999px; background: var(--accent); }
+
+.hist-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.hist-row {
+  display: flex; gap: 12px; align-items: baseline;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+}
+.hist-main { flex: 1; min-width: 0; }
+.hist-name { font-size: 15px; font-weight: 550; }
+.hist-meta { font-size: 12.5px; color: var(--text-dim); margin-top: 2px; }
+.hist-note {
+  font-size: 12.5px; color: var(--text-dim);
+  margin-top: 3px; font-style: italic;
+  overflow-wrap: anywhere;
+}
+.hist-price {
+  font-size: 15px; font-weight: 600;
+  font-variant-numeric: tabular-nums; flex-shrink: 0;
+}
+.hist-price.is-none { color: var(--text-dim); font-weight: 400; }
+.hist-tag {
+  display: inline-block; font-size: 11px; font-weight: 600;
+  padding: 1px 7px; border-radius: 999px; margin-right: 6px;
+  background: color-mix(in srgb, var(--text-dim) 15%, transparent);
+  color: var(--text-dim);
+}
+.hist-tag.is-used { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.hist-tag.is-discarded { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+
+.hist-actions { padding: 24px 18px calc(24px + var(--safe-b)); }
+.hist-empty { padding: 60px 24px; text-align: center; color: var(--text-dim); }
+
 /* ── 分頁切換 ───────────────────────────── */
 .tabs {
   display: flex;
@@ -229,8 +357,8 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 }
 .draft-grid { display: flex; gap: 8px; }
 .draft-grid > label { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.draft-grid > label:first-child { flex: 1.7; }   /* 分類的字比較長，多給一點寬度 */
-.draft-grid > label:last-child  { flex: .8; }    /* 天數通常只有一兩位數 */
+.draft-grid > label.col-wide { flex: 1.7; }   /* 分類的字比較長，多給一點寬度 */
+.draft-grid > label.col-narrow { flex: .8; }  /* 天數通常只有一兩位數 */
 .draft-grid span { font-size: 12px; color: var(--text-dim); }
 .draft-grid input, .draft-grid select { padding: 9px 10px; font-size: 15px; }
 .draft-expiry { font-size: 12px; color: var(--text-dim); margin: -2px 0 0; }

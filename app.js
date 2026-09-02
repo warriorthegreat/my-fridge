@@ -71,6 +71,7 @@ let settings = loadSettings();
 let editingId = null;
 let sheetTargetId = null;
 let undoTimer = null;
+let addFormReturnView = 'view-list';   // 從哪個畫面進到新增／編輯，儲存後就回哪裡
 
 /* ── 日期 ──────────────────────────────── */
 
@@ -202,21 +203,24 @@ function showPane(id) {
   document.querySelectorAll('#add-tabs .tab').forEach((t) => t.classList.toggle('is-active', t.dataset.pane === id));
 }
 
-function openAddForm(item) {
+function openAddForm(item, returnView) {
   editingId = item ? item.id : null;
+  addFormReturnView = returnView || 'view-list';
   fillCategorySelect();
 
   $('#view-add').querySelector('h1').textContent = item ? '編輯食材' : '新增食材';
   $('#form-add').querySelector('.primary-btn').textContent = item ? '儲存' : '加入冰箱';
 
-  // 編輯時不需要發票分頁
+  // 編輯既有品項時不需要匯入分頁
   $('#add-tabs').hidden = !!item;
   if (item) {
     showPane('form-add');
   } else {
+    clearImages();
     $('#f-receipt').value = '';
     $('#parse-status').textContent = '';
-    showPane('pane-paste');
+    $('#image-status').textContent = '';
+    showPane('pane-image');
   }
 
   if (item) {
@@ -226,6 +230,8 @@ function openAddForm(item) {
     $('#f-unit').value = item.unit || '';
     $('#f-bought').value = item.bought;
     $('#f-days').value = daysBetween(item.bought, item.expiry);
+    $('#f-price').value = Number.isFinite(Number(item.price)) ? item.price : '';
+    $('#f-note').value = item.note || '';
   } else {
     $('#form-add').reset();
     $('#f-qty').value = 1;
@@ -233,10 +239,22 @@ function openAddForm(item) {
     $('#f-bought').value = todayStr();
     $('#f-category').value = '蔬果';
     $('#f-days').value = settings.shelfLife['蔬果'];
+    $('#f-price').value = '';
+    $('#f-note').value = '';
   }
 
   updateExpiryHint();
   showView('view-add');
+}
+
+/** 離開新增／編輯畫面，回到當初進來的地方 */
+function leaveAddForm() {
+  const target = addFormReturnView;
+  editingId = null;
+  addFormReturnView = 'view-list';
+  render();
+  if (target === 'view-history') renderHistory();
+  showView(target);
 }
 
 function submitForm(e) {
@@ -249,12 +267,15 @@ function submitForm(e) {
 
   const bought = $('#f-bought').value || todayStr();
   const days = $('#f-days').value === '' ? 0 : Number($('#f-days').value);
+  const rawPrice = $('#f-price').value;
 
   const data = {
     name,
     category: $('#f-category').value,
     quantity: $('#f-qty').value === '' ? null : Number($('#f-qty').value),
     unit: $('#f-unit').value.trim(),
+    price: rawPrice === '' ? null : Math.max(0, Math.round(Number(rawPrice))),
+    note: $('#f-note').value.trim(),
     bought,
     expiry: addDays(bought, days),
   };
@@ -272,40 +293,55 @@ function submitForm(e) {
   }
 
   saveItems(items);
-  editingId = null;
-  render();
-  showView('view-list');
+  leaveAddForm();
 }
 
-/* ── AI 解析發票 ───────────────────────── */
+/* ── AI 解析 ───────────────────────────── */
 
 let drafts = [];
+let pendingImages = [];          // { id, file, url }
 
-function buildPrompt(receiptText, categories) {
-  return `你是一個幫忙整理冰箱庫存的助手。以下是台灣全聯福利中心（PX Mart）的購物發票，經過手機 OCR 辨識出來的文字，格式可能凌亂、有錯字、有多餘的欄位。
+/** 超過這個邊長就先縮圖，避免單次請求撞到 20MB 上限 */
+const MAX_IMAGE_EDGE = 2000;
 
-請從中找出「買回家會放進冰箱或廚房的食品」，整理成清單。
+function buildPrompt(categories, fromImages) {
+  const source = fromImages
+    ? `以下的圖片是台灣全聯福利中心（PX Mart）app 的訂單明細截圖，或是紙本發票的照片。
+可能有多張，那是同一次購買因為畫面太長而分次截圖的結果——請當成同一份訂單合併處理，
+上下重疊的部分不要把同一個品項算兩次。`
+    : `以下是台灣全聯福利中心（PX Mart）的購物明細文字，可能是 OCR 辨識的結果，
+格式凌亂、有錯字、有多餘的欄位。`;
+
+  return `你是一個幫忙整理冰箱庫存的助手。${source}
+
+請找出「買回家會放進冰箱或廚房的食品」，整理成清單。
 
 規則：
-1. 把商品的簡稱、縮寫還原成一般人講的食材名稱。例如「特選豬絞肉300G」→「豬絞肉」、「林鳳營鮮乳936ML」→「鮮奶」。
-2. 從品名或欄位中抽出數量與單位。像「300G」要變成 quantity=300、unit="克"；「936ML」→ quantity=936、unit="毫升"；沒寫重量的就用包裝數，例如 quantity=1、unit="盒"。
-3. 完全排除非食品：塑膠袋、購物袋、衛生紙、清潔劑、洗髮精、電池、發票金額、統一編號、找零、小計、總計等等。
-4. category 必須是這幾個之一：${categories.join('、')}。
-5. shelfDays 填「從今天算起還能放幾天」的合理估計值。生鮮蔬果肉類抓短一點，冷凍與調味料可以長一點。
-6. 如果整段文字裡找不到任何食品，回傳空陣列。
-
-發票文字：
-"""
-${receiptText}
-"""`;
+1. 把商品的簡稱、縮寫還原成一般人講的食材名稱。
+   例如「特選豬絞肉300G」→「豬絞肉」、「林鳳營鮮乳936ML」→「鮮奶」。
+2. 從品名或欄位中抽出數量與單位。「300G」→ quantity=300、unit="克"；
+   「936ML」→ quantity=936、unit="毫升"；沒寫重量的就用包裝數，例如 quantity=1、unit="盒"。
+3. price 填「這一項總共付了多少錢」的整數台幣金額，也就是明細上那一行的小計，**不是單價**。
+   買 2 盒雞蛋共 178 元，price 就填 178，不要填 89。
+   有折扣或促銷價時以實際付款金額為準。看不出金額就填 0。
+4. 完全排除非食品：塑膠袋、購物袋、衛生紙、清潔劑、洗髮精、電池等等；
+   也排除不是商品的行：統一編號、發票號碼、小計、總計、折扣、找零、點數、會員資訊。
+5. category 必須是這幾個之一：${categories.join('、')}。
+6. shelfDays 填「從今天算起還能放幾天」的合理估計值。
+   生鮮蔬果肉類抓短一點，冷凍與調味料可以長一點。
+7. 如果找不到任何食品，回傳空陣列。`;
 }
 
-/** 呼叫 Gemini，把發票文字轉成品項陣列 */
-async function callGemini(receiptText) {
+/** 呼叫 Gemini，把文字或圖片轉成品項陣列 */
+async function callGemini({ text = '', imageParts = [] }) {
   const categories = Object.keys(settings.shelfLife);
+  const parts = [{ text: buildPrompt(categories, imageParts.length > 0) }];
+
+  for (const part of imageParts) parts.push({ inlineData: part });
+  if (text) parts.push({ text: `\n明細文字：\n"""\n${text}\n"""` });
 
   const body = {
-    contents: [{ role: 'user', parts: [{ text: buildPrompt(receiptText, categories) }] }],
+    contents: [{ role: 'user', parts }],
     generationConfig: {
       temperature: 0,
       responseMimeType: 'application/json',
@@ -318,9 +354,10 @@ async function callGemini(receiptText) {
             category: { type: 'STRING', enum: categories },
             quantity: { type: 'NUMBER' },
             unit: { type: 'STRING' },
+            price: { type: 'INTEGER' },
             shelfDays: { type: 'INTEGER' },
           },
-          required: ['name', 'category', 'quantity', 'unit', 'shelfDays'],
+          required: ['name', 'category', 'quantity', 'unit', 'price', 'shelfDays'],
         },
       },
     },
@@ -346,64 +383,210 @@ async function callGemini(receiptText) {
   }
 
   const data = await res.json();
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) throw new Error('AI 沒有回傳內容，可能是發票文字太長或被安全機制擋下。');
+  const out = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!out) throw new Error('AI 沒有回傳內容，可能是內容太長或被安全機制擋下。');
 
   // 保險：萬一模型多包了一層 ``` 圍欄
-  const clean = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```$/, '');
+  const clean = out.trim().replace(/^```(?:json)?\s*/i, '').replace(/```$/, '');
   const parsed = JSON.parse(clean);
   return Array.isArray(parsed) ? parsed : [];
 }
 
-async function parseReceipt() {
-  const status = $('#parse-status');
-  const btn = $('#btn-parse');
+/* ── 圖片處理 ──────────────────────────── */
+
+function readAsInlineData(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = String(reader.result);
+      resolve({ mimeType: file.type || 'image/jpeg', data: url.slice(url.indexOf(',') + 1) });
+    };
+    reader.onerror = () => reject(new Error(file.name || '未命名檔案'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * 把檔案轉成 Gemini 的 inlineData。
+ * 太大的照片先縮圖，但縮圖需要瀏覽器能解碼該格式——
+ * 解不開就原檔送出，Gemini 本身支援 HEIC / HEIF。
+ */
+async function fileToImagePart(file) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const longest = Math.max(bitmap.width, bitmap.height);
+    if (longest > MAX_IMAGE_EDGE) {
+      const scale = MAX_IMAGE_EDGE / longest;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      const url = canvas.toDataURL('image/jpeg', 0.85);
+      return { mimeType: 'image/jpeg', data: url.slice(url.indexOf(',') + 1) };
+    }
+    bitmap.close();
+  } catch { /* 解不開就照原檔送 */ }
+  return readAsInlineData(file);
+}
+
+function addImages(fileList) {
+  for (const file of fileList) {
+    if (!file.type.startsWith('image/') && !/\.(heic|heif)$/i.test(file.name)) continue;
+    pendingImages.push({ id: newId(), file, url: URL.createObjectURL(file) });
+  }
+  renderPreviews();
+}
+
+function removeImage(id) {
+  const idx = pendingImages.findIndex((p) => p.id === id);
+  if (idx === -1) return;
+  URL.revokeObjectURL(pendingImages[idx].url);
+  pendingImages.splice(idx, 1);
+  renderPreviews();
+}
+
+function clearImages() {
+  for (const p of pendingImages) URL.revokeObjectURL(p.url);
+  pendingImages = [];
+  renderPreviews();
+}
+
+function renderPreviews() {
+  const box = $('#image-previews');
+  box.innerHTML = '';
+  box.hidden = pendingImages.length === 0;
+
+  for (const p of pendingImages) {
+    const cell = document.createElement('div');
+    cell.className = 'preview';
+
+    const img = document.createElement('img');
+    img.src = p.url;
+    img.alt = p.file.name;
+    // 瀏覽器不認得的格式（例如部分 HEIC）就退回顯示檔名
+    img.addEventListener('error', () => {
+      const fallback = document.createElement('div');
+      fallback.className = 'preview-fallback';
+      fallback.textContent = p.file.name;
+      img.replaceWith(fallback);
+    });
+
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'preview-del';
+    del.textContent = '×';
+    del.setAttribute('aria-label', `移除 ${p.file.name}`);
+    del.addEventListener('click', () => removeImage(p.id));
+
+    cell.append(img, del);
+    box.append(cell);
+  }
+}
+
+/* ── 解析流程 ──────────────────────────── */
+
+function showError(el, msg) {
+  el.className = 'hint is-bad';
+  el.textContent = msg;
+}
+
+function hasApiKey(el) {
+  if (settings.apiKey) return true;
+  showError(el, '還沒設定 API key，請先到設定頁填入。');
+  return false;
+}
+
+function toDraft(r) {
+  return {
+    id: newId(),
+    name: String(r.name || '').trim() || '未命名',
+    category: settings.shelfLife[r.category] != null ? r.category : '其他',
+    quantity: Number.isFinite(Number(r.quantity)) ? Number(r.quantity) : 1,
+    unit: String(r.unit || '').trim(),
+    price: Number.isFinite(Number(r.price)) ? Math.max(0, Math.round(Number(r.price))) : 0,
+    days: Number.isFinite(Number(r.shelfDays)) ? Math.max(0, Math.round(r.shelfDays)) : 7,
+    note: '',
+  };
+}
+
+async function runParse({ text, imageParts, statusEl, btn, emptyMsg }) {
+  const idleLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '解析中…';
+  statusEl.className = 'hint';
+  statusEl.textContent = '正在請 AI 讀取，需要幾秒鐘。';
+
+  try {
+    const result = await callGemini({ text, imageParts });
+
+    if (!result.length) {
+      showError(statusEl, emptyMsg);
+      return;
+    }
+
+    drafts = result.map(toDraft);
+    statusEl.textContent = '';
+    renderDrafts();
+    showView('view-confirm');
+  } catch (err) {
+    showError(statusEl, `解析失敗：${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = idleLabel;
+  }
+}
+
+async function parseReceiptText() {
+  const statusEl = $('#parse-status');
   const text = $('#f-receipt').value.trim();
 
-  if (!settings.apiKey) {
-    status.className = 'hint is-bad';
-    status.textContent = '還沒設定 API key，請先到設定頁填入。';
+  if (!hasApiKey(statusEl)) return;
+  if (!text) {
+    showError(statusEl, '請先貼上明細文字。');
     return;
   }
-  if (!text) {
-    status.className = 'hint is-bad';
-    status.textContent = '請先貼上發票文字。';
+
+  await runParse({
+    text,
+    imageParts: [],
+    statusEl,
+    btn: $('#btn-parse'),
+    emptyMsg: '這段文字裡沒有找到食品，請確認貼上的內容是否正確。',
+  });
+}
+
+async function parseImages() {
+  const statusEl = $('#image-status');
+  const btn = $('#btn-parse-image');
+
+  if (!hasApiKey(statusEl)) return;
+  if (!pendingImages.length) {
+    showError(statusEl, '請先選擇圖片。');
     return;
   }
 
   btn.disabled = true;
-  btn.textContent = '解析中…';
-  status.className = 'hint';
-  status.textContent = '正在請 AI 讀發票，需要幾秒鐘。';
+  statusEl.className = 'hint';
+  statusEl.textContent = '正在處理圖片…';
 
+  let imageParts;
   try {
-    const result = await callGemini(text);
-
-    if (!result.length) {
-      status.className = 'hint is-bad';
-      status.textContent = '這段文字裡沒有找到食品，請確認貼上的內容是否正確。';
-      return;
-    }
-
-    drafts = result.map((r) => ({
-      id: newId(),
-      name: String(r.name || '').trim() || '未命名',
-      category: settings.shelfLife[r.category] != null ? r.category : '其他',
-      quantity: Number.isFinite(Number(r.quantity)) ? Number(r.quantity) : 1,
-      unit: String(r.unit || '').trim(),
-      days: Number.isFinite(Number(r.shelfDays)) ? Math.max(0, Math.round(r.shelfDays)) : 7,
-    }));
-
-    status.textContent = '';
-    renderDrafts();
-    showView('view-confirm');
+    imageParts = await Promise.all(pendingImages.map((p) => fileToImagePart(p.file)));
   } catch (err) {
-    status.className = 'hint is-bad';
-    status.textContent = `解析失敗：${err.message}`;
-  } finally {
     btn.disabled = false;
-    btn.textContent = 'AI 解析';
+    showError(statusEl, `圖片讀取失敗：${err.message}`);
+    return;
   }
+  btn.disabled = false;
+
+  await runParse({
+    text: '',
+    imageParts,
+    statusEl,
+    btn,
+    emptyMsg: '圖片裡沒有找到食品，請確認截到的是訂單明細的部分。',
+  });
 }
 
 function renderDrafts() {
@@ -468,6 +651,16 @@ function renderDrafts() {
     daysInput.min = '0';
     daysInput.value = d.days;
 
+    const priceInput = document.createElement('input');
+    priceInput.type = 'number';
+    priceInput.inputMode = 'numeric';
+    priceInput.min = '0';
+    priceInput.step = '1';
+    priceInput.value = d.price;
+    priceInput.addEventListener('input', () => {
+      d.price = priceInput.value === '' ? 0 : Math.max(0, Math.round(Number(priceInput.value)));
+    });
+
     const expiryLine = document.createElement('p');
     expiryLine.className = 'draft-expiry';
     const paintExpiry = () => { expiryLine.textContent = `到期日：${addDays(todayStr(), d.days)}`; };
@@ -478,22 +671,38 @@ function renderDrafts() {
     paintExpiry();
 
     grid.append(
-      labelled('分類', catSel),
+      labelled('分類', catSel, 'col-wide'),
       labelled('數量', qtyInput),
       labelled('單位', unitInput),
-      labelled('天數', daysInput),
     );
 
-    card.append(head, grid, expiryLine);
+    const grid2 = document.createElement('div');
+    grid2.className = 'draft-grid';
+    grid2.append(
+      labelled('可放幾天', daysInput),
+      labelled('總價（元）', priceInput),
+    );
+
+    const noteInput = document.createElement('input');
+    noteInput.type = 'text';
+    noteInput.placeholder = '註解（選填）';
+    noteInput.value = d.note;
+    noteInput.addEventListener('input', () => { d.note = noteInput.value; });
+
+    card.append(head, grid, grid2, noteInput, expiryLine);
     box.append(card);
   }
 
-  $('#btn-commit').textContent = `加入冰箱（${drafts.length} 項）`;
+  const total = drafts.reduce((s, d) => s + (Number(d.price) || 0), 0);
+  $('#btn-commit').textContent = total
+    ? `加入冰箱（${drafts.length} 項・共 $${total}）`
+    : `加入冰箱（${drafts.length} 項）`;
   $('#btn-commit').disabled = drafts.length === 0;
 }
 
-function labelled(text, control) {
+function labelled(text, control, cls) {
   const label = document.createElement('label');
+  if (cls) label.className = cls;
   const span = document.createElement('span');
   span.textContent = text;
   label.append(span, control);
@@ -509,6 +718,8 @@ function commitDrafts() {
       category: d.category,
       quantity: Number.isFinite(d.quantity) ? d.quantity : null,
       unit: d.unit.trim(),
+      price: Number.isFinite(Number(d.price)) ? Number(d.price) : 0,
+      note: d.note.trim(),
       bought: today,
       expiry: addDays(today, d.days),
       status: 'in_fridge',
@@ -517,10 +728,289 @@ function commitDrafts() {
   }
   const n = drafts.length;
   drafts = [];
+  clearImages();
+  $('#f-receipt').value = '';
   saveItems(items);
   render();
   showView('view-list');
   showToast(`已加入 ${n} 項`);
+}
+
+/* ── 消費紀錄 ──────────────────────────── */
+
+let historyRange = '30';
+
+/** ISO 時間戳 → 本地時區的 YYYY-MM-DD */
+function isoToDateStr(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function shortDate(dateStr) {
+  return dateStr ? dateStr.slice(5).replace('-', '/') : '';
+}
+
+function money(n) {
+  return `$${Math.round(n).toLocaleString('en-US')}`;
+}
+
+/** 沒有價格的舊資料當 0 計算，但顯示時要能分辨「0 元」和「沒填」 */
+function priceOf(it) {
+  const n = Number(it.price);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function hasPrice(it) {
+  return Number.isFinite(Number(it.price));
+}
+
+function statCard(label, value, sub, danger) {
+  const card = document.createElement('div');
+  card.className = 'stat-card';
+
+  const l = document.createElement('div');
+  l.className = 'stat-label';
+  l.textContent = label;
+
+  const v = document.createElement('div');
+  v.className = 'stat-value' + (danger ? ' is-danger' : '');
+  v.textContent = value;
+
+  const s = document.createElement('div');
+  s.className = 'stat-sub';
+  s.textContent = sub;
+
+  card.append(l, v, s);
+  return card;
+}
+
+function histSection(title) {
+  const sec = document.createElement('div');
+  sec.className = 'hist-section';
+  const h = document.createElement('p');
+  h.className = 'hist-title';
+  h.textContent = title;
+  sec.append(h);
+  return sec;
+}
+
+function barRow(label, valueText, ratio) {
+  const row = document.createElement('div');
+  row.className = 'bar-row';
+
+  const head = document.createElement('div');
+  head.className = 'bar-head';
+  const l = document.createElement('span');
+  l.textContent = label;
+  const v = document.createElement('b');
+  v.textContent = valueText;
+  head.append(l, v);
+
+  const track = document.createElement('div');
+  track.className = 'bar-track';
+  const fill = document.createElement('div');
+  fill.className = 'bar-fill';
+  fill.style.width = `${Math.max(2, Math.round(ratio * 100))}%`;
+  track.append(fill);
+
+  row.append(head, track);
+  return row;
+}
+
+function historyRow(it) {
+  const li = document.createElement('li');
+  li.className = 'hist-row';
+
+  const main = document.createElement('div');
+  main.className = 'hist-main';
+
+  const name = document.createElement('div');
+  name.className = 'hist-name';
+  name.textContent = it.name;
+
+  const meta = document.createElement('div');
+  meta.className = 'hist-meta';
+
+  const tagText = { in_fridge: '在冰箱', used: '已吃掉', discarded: '已丟棄' };
+  const tagClass = { used: ' is-used', discarded: ' is-discarded' };
+  const tag = document.createElement('span');
+  tag.className = 'hist-tag' + (tagClass[it.status] || '');
+  tag.textContent = tagText[it.status] || it.status;
+  meta.append(tag);
+
+  const qty = it.quantity ? `${formatQty(it.quantity)} ${it.unit || ''}`.trim() : '';
+  const removed = it.removedAt ? `${shortDate(isoToDateStr(it.removedAt))} 處理` : '';
+  meta.append(document.createTextNode(
+    [it.category, qty, `買於 ${shortDate(it.bought)}`, removed].filter(Boolean).join(' · '),
+  ));
+
+  main.append(name, meta);
+
+  if (it.note) {
+    const note = document.createElement('div');
+    note.className = 'hist-note';
+    note.textContent = it.note;
+    main.append(note);
+  }
+
+  const price = document.createElement('span');
+  if (hasPrice(it)) {
+    price.className = 'hist-price';
+    price.textContent = money(Number(it.price));
+  } else {
+    price.className = 'hist-price is-none';
+    price.textContent = '—';
+  }
+
+  li.append(main, price);
+  li.addEventListener('click', () => openAddForm(it, 'view-history'));
+  return li;
+}
+
+function renderHistory() {
+  const box = $('#history-body');
+  box.innerHTML = '';
+
+  document.querySelectorAll('#range-tabs .range-tab').forEach((t) =>
+    t.classList.toggle('is-active', t.dataset.range === historyRange),
+  );
+
+  const from = historyRange === 'all' ? null : addDays(todayStr(), -Number(historyRange));
+  const inRange = (dateStr) => !from || (!!dateStr && dateStr >= from);
+
+  // 支出看購買日；浪費看丟棄的時間
+  const bought = items.filter((it) => inRange(it.bought));
+  const discarded = items.filter(
+    (it) => it.status === 'discarded' && inRange(isoToDateStr(it.removedAt)),
+  );
+
+  if (!bought.length && !discarded.length) {
+    const empty = document.createElement('div');
+    empty.className = 'hist-empty';
+    empty.textContent = '這段期間還沒有紀錄。';
+    box.append(empty);
+    return;
+  }
+
+  const totalSpent = bought.reduce((s, it) => s + priceOf(it), 0);
+  const wasted = discarded.reduce((s, it) => s + priceOf(it), 0);
+  const wastePct = totalSpent > 0 ? Math.round((wasted / totalSpent) * 100) : 0;
+
+  const grid = document.createElement('div');
+  grid.className = 'stat-grid';
+  grid.append(
+    statCard('總支出', money(totalSpent), `${bought.length} 項`),
+    statCard(
+      '丟掉的錢',
+      money(wasted),
+      wasted > 0 ? `佔 ${wastePct}%・${discarded.length} 項` : '沒有浪費',
+      wasted > 0,
+    ),
+  );
+  box.append(grid);
+
+  const missing = bought.filter((it) => !hasPrice(it)).length;
+  if (missing) {
+    const note = document.createElement('p');
+    note.className = 'hint';
+    note.style.padding = '12px 18px 0';
+    note.style.margin = '0';
+    note.textContent = `其中 ${missing} 項沒有價格（加入價格功能之前記錄的），沒有計入金額。`;
+    box.append(note);
+  }
+
+  // 各分類花費
+  const byCat = new Map();
+  for (const it of bought) byCat.set(it.category, (byCat.get(it.category) || 0) + priceOf(it));
+  const cats = [...byCat.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  if (cats.length) {
+    const sec = histSection('各分類花費');
+    const max = cats[0][1];
+    for (const [cat, amount] of cats) sec.append(barRow(cat, money(amount), amount / max));
+    box.append(sec);
+  }
+
+  // 最常買的品項
+  const byName = new Map();
+  for (const it of bought) {
+    const cur = byName.get(it.name) || { count: 0, amount: 0 };
+    cur.count += 1;
+    cur.amount += priceOf(it);
+    byName.set(it.name, cur);
+  }
+  const top = [...byName.entries()]
+    .sort((a, b) => b[1].count - a[1].count || b[1].amount - a[1].amount)
+    .slice(0, 8);
+  if (top.length) {
+    const sec = histSection('最常買的品項');
+    const max = top[0][1].count;
+    for (const [name, v] of top) {
+      // 金額 0 通常代表沒填價格，而不是真的免費，那就別顯示 $0
+      const label = v.amount > 0 ? `${v.count} 次・${money(v.amount)}` : `${v.count} 次`;
+      sec.append(barRow(name, label, v.count / max));
+    }
+    box.append(sec);
+  }
+
+  // 明細
+  const detail = histSection('明細（點一下可以改價格或寫註解）');
+  const list = document.createElement('ul');
+  list.className = 'hist-list';
+  const sorted = [...bought].sort(
+    (a, b) => (b.bought || '').localeCompare(a.bought || '')
+      || (b.addedAt || '').localeCompare(a.addedAt || ''),
+  );
+  for (const it of sorted) list.append(historyRow(it));
+  detail.append(list);
+  box.append(detail);
+
+  const actions = document.createElement('div');
+  actions.className = 'hist-actions';
+  const csvBtn = document.createElement('button');
+  csvBtn.type = 'button';
+  csvBtn.className = 'secondary-btn';
+  csvBtn.style.width = '100%';
+  csvBtn.textContent = '匯出 CSV（可用 Excel 或試算表打開）';
+  csvBtn.addEventListener('click', exportCsv);
+  actions.append(csvBtn);
+  box.append(actions);
+}
+
+/** 匯出全部資料成 CSV。單價要算的話在試算表裡用 總價 / 數量 就好 */
+function exportCsv() {
+  const header = ['名稱', '分類', '數量', '單位', '總價', '購買日', '到期日', '狀態', '處理日期', '註解'];
+  const statusText = { in_fridge: '在冰箱', used: '已吃掉', discarded: '已丟棄' };
+
+  const rows = items.map((it) => [
+    it.name,
+    it.category,
+    it.quantity ?? '',
+    it.unit || '',
+    hasPrice(it) ? Number(it.price) : '',
+    it.bought || '',
+    it.expiry || '',
+    statusText[it.status] || it.status,
+    isoToDateStr(it.removedAt),
+    it.note || '',
+  ]);
+
+  const escape = (v) => {
+    const s = String(v ?? '');
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const csv = [header, ...rows].map((r) => r.map(escape).join(',')).join('\r\n');
+
+  // 開頭加 BOM，Excel 才會認得這是 UTF-8，中文不會變亂碼。
+  // 寫成 \uFEFF 而不是直接打那個字元——它是隱形的，原始碼裡看不出來。
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `fridge-${todayStr()}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 /* ── 操作選單 ──────────────────────────── */
@@ -731,19 +1221,45 @@ $('#btn-settings').addEventListener('click', () => {
   showView('view-settings');
 });
 
+$('#btn-history').addEventListener('click', () => {
+  renderHistory();
+  showView('view-history');
+});
+
 document.querySelectorAll('[data-back]').forEach((btn) =>
   btn.addEventListener('click', () => {
+    // 新增／編輯畫面要回到當初進來的地方，其他畫面一律回清單
+    if (btn.closest('.view').id === 'view-add') {
+      leaveAddForm();
+      return;
+    }
     editingId = null;
     render();
     showView('view-list');
   }),
 );
 
+$('#range-tabs').addEventListener('click', (e) => {
+  const range = e.target.dataset.range;
+  if (!range) return;
+  historyRange = range;
+  renderHistory();
+});
+
 $('#add-tabs').addEventListener('click', (e) => {
   const pane = e.target.dataset.pane;
   if (pane) showPane(pane);
 });
-$('#btn-parse').addEventListener('click', parseReceipt);
+
+$('#btn-pick-images').addEventListener('click', () => $('#f-images').click());
+$('#f-images').addEventListener('change', (e) => {
+  addImages(e.target.files);
+  e.target.value = '';           // 清空才能重選同一個檔案
+  $('#image-status').textContent = '';
+});
+$('#btn-parse-image').addEventListener('click', parseImages);
+
+$('#btn-parse').addEventListener('click', parseReceiptText);
 $('#btn-commit').addEventListener('click', commitDrafts);
 $('#confirm-back').addEventListener('click', () => showView('view-add'));
 
