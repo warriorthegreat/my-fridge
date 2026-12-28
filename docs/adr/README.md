@@ -44,6 +44,7 @@ ADR-0008 與 0009 是在決策當下寫的，可信度較高。
 | [0007](0007-github-pages-public-repo.md) | 部署到 GitHub Pages，使用公開 repo | 已接受 |
 | [0008](0008-image-input-to-gemini.md) | 改由 app 直接把圖片送給 Gemini 辨識 | 已接受 |
 | [0009](0009-history-on-existing-data.md) | 消費紀錄建在既有資料上，不引入後端 | 已接受 |
+| [0010](0010-shortcut-on-device-model.md) | 新增 iPhone 捷徑匯入，用裝置端模型整理收據 | 提議中 |
 
 ## 要寫新的一份
 

@@ -59,6 +59,7 @@
 
   <div class="tabs" id="add-tabs">
     <button type="button" class="tab is-active" data-pane="pane-image">上傳圖片</button>
+    <button type="button" class="tab" data-pane="pane-shortcut">捷徑</button>
     <button type="button" class="tab" data-pane="pane-paste">貼上文字</button>
     <button type="button" class="tab" data-pane="form-add">手動輸入</button>
   </div>
@@ -78,8 +79,22 @@
 
       <div id="image-previews" class="previews" hidden></div>
 
+      <p class="hint">按下後，圖片會送到 Google 的 Gemini。免費方案的內容可能被用來改進產品，請先去掉地址、電話和訂單編號。</p>
       <button type="button" id="btn-parse-image" class="primary-btn">AI 解析</button>
       <p class="hint" id="image-status"></p>
+    </div>
+  </div>
+
+  <div id="pane-shortcut" class="pane">
+    <div class="form">
+      <p class="hint">在 iPhone 上用「冰箱收據」捷徑讀取截圖，再回來貼上。選「裝置端」模型時，收據內容不會離開手機。第一次使用請看設定頁的步驟。</p>
+      <button type="button" id="btn-paste-shortcut" class="primary-btn">貼上捷徑結果</button>
+      <label class="field">
+        <span class="field-label">或手動貼在這裡</span>
+        <textarea id="f-shortcut" rows="7" placeholder="林鳳營鮮乳936ml|乳製品|2|瓶|178"></textarea>
+      </label>
+      <button type="button" id="btn-import-shortcut" class="secondary-btn">匯入</button>
+      <p class="hint" id="shortcut-status"></p>
     </div>
   </div>
 
@@ -90,6 +105,7 @@
         <textarea id="f-receipt" rows="9"
           placeholder="用 iPhone 相機辨識發票上的文字，複製後貼在這裡"></textarea>
       </label>
+      <p class="hint">按下後，文字會送到 Google 的 Gemini。免費方案的內容可能被用來改進產品，請先去掉地址、電話和訂單編號。</p>
       <button type="button" id="btn-parse" class="primary-btn">AI 解析</button>
       <p class="hint" id="parse-status"></p>
     </div>
@@ -171,7 +187,7 @@
     <span class="topbar-spacer"></span>
   </header>
 
-  <p class="hint confirm-note">AI 猜的保存天數不一定準，尤其生鮮，請自己調整。</p>
+  <p class="hint confirm-note" id="confirm-note"></p>
   <div id="confirm-list" class="confirm-list"></div>
   <div class="confirm-actions">
     <button id="btn-commit" class="primary-btn">加入冰箱</button>
@@ -187,7 +203,29 @@
   </header>
 
   <div class="form">
-    <h2 class="section-title">Gemini API</h2>
+    <h2 class="section-title">iPhone 捷徑（不需要金鑰）</h2>
+    <details class="guide">
+      <summary>怎麼建立「冰箱收據」捷徑</summary>
+      <p>需要 iOS 26 以上，並已開啟 Apple Intelligence 的 iPhone 15 Pro、15 Pro Max 或 iPhone 16 以後機型。動作名稱可能因 iOS 版本略有不同。</p>
+      <ol>
+        <li>打開「捷徑」App，新增捷徑，命名為「冰箱收據」。</li>
+        <li>加入「選取照片」，打開「選取多張」。</li>
+        <li>加入「重複每一個」，對象選「照片」。在裡面放「從影像擷取文字」，影像選「重複項目」。</li>
+        <li>在重複的外面加入「合併文字」，對象選「重複結果」，用換行分隔。</li>
+        <li>加入「使用模型」，模型選「裝置端」。貼上下面的提示詞，並在最後插入變數「合併的文字」。</li>
+        <li>加入「文字」，依序寫四行：<br><code>[品項]</code><br>變數「模型的回應」<br><code>[原文]</code><br>變數「合併的文字」</li>
+        <li>加入「拷貝到剪貼板」，內容選上一步的「文字」。</li>
+      </ol>
+      <p>之後對 Siri 說「冰箱收據」，選好截圖，再回到這裡按「貼上捷徑結果」。</p>
+    </details>
+    <label class="field">
+      <span class="field-label">提示詞</span>
+      <textarea id="shortcut-prompt" rows="6" readonly></textarea>
+    </label>
+    <button type="button" id="btn-copy-prompt" class="secondary-btn">複製提示詞</button>
+    <p class="hint" id="prompt-status"></p>
+
+    <h2 class="section-title">Gemini API（備用）</h2>
     <label class="field">
       <span class="field-label">API Key</span>
       <input id="s-apikey" type="password" placeholder="貼上你的 key" autocomplete="off" spellcheck="false">
@@ -196,7 +234,7 @@
       <span class="field-label">型號</span>
       <input id="s-model" type="text" autocomplete="off" spellcheck="false">
     </label>
-    <p class="hint">Key 只存在這支手機上，不會上傳到任何地方。</p>
+    <p class="hint">Key 存在這支手機的瀏覽器裡，呼叫 Gemini 時會送給 Google 驗證。使用 AI 解析時，收據圖片或文字也會送到 Google。</p>
     <button id="btn-test-key" class="secondary-btn">測試連線</button>
     <p class="hint" id="key-status"></p>
     <div id="model-list" class="model-list" hidden></div>
@@ -225,6 +263,6 @@
   <button id="toast-undo" class="toast-undo">復原</button>
 </div>
 
-<script src="app.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

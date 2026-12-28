@@ -1,10 +1,11 @@
 /* 離線快取：改版時把 VERSION 加一，舊快取會自動清掉 */
-const VERSION = 'fridge-v7';
+const VERSION = 'fridge-v8';
 const SHELL = [
   './',
   './index.html',
   './style.css',
   './app.js',
+  './logic.js',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',

@@ -9,6 +9,8 @@
 - **AI 匯入（已完成）**：上傳訂單截圖或發票照片（可多張），
   由 Gemini 解析成品項清單，含品名、數量、單位、價格與建議保存天數，逐項確認後加入。
   另有貼上文字與手動輸入兩種退路。
+- **iPhone 捷徑匯入（程式完成，尚未在 iPhone 上驗證）**：捷徑讀出截圖文字，
+  由 iPhone 裝置端模型整理，不需要 API key。設定步驟在 app 的設定頁。
 - **消費紀錄（已完成）**：總支出、丟掉的錢、各分類花費、最常買的品項，
   可寫註解，可匯出 CSV。
 - **推播提醒**：決定不做。iOS 的 PWA 推播需要自架伺服器，跟「不需要後端」的架構衝突，
@@ -44,7 +46,9 @@
 |---|---|
 | `index.html` | 三個畫面：清單／新增／設定 |
 | `style.css` | 樣式，自動跟隨系統深色淺色模式 |
-| `app.js` | 所有邏輯（資料存取、日期計算、畫面渲染） |
+| `app.js` | 畫面與資料存取 |
+| `logic.js` | 日期、統計、解析結果檢查，不碰畫面，可單獨測試 |
+| `test/` | 單元測試 |
 | `manifest.json` | 讓瀏覽器知道這是可安裝的 app |
 | `sw.js` | Service worker，負責離線快取 |
 | `icons/` | 主畫面圖示 |
@@ -59,6 +63,12 @@ python3 -m http.server 8765
 然後開 http://localhost:8765
 
 > Service worker 需要 http 或 https 環境，直接用 `file://` 開啟不會運作。
+
+單元測試（需要 Node 22，不必安裝套件）：
+
+```bash
+npm test
+```
 
 ## 線上網址
 
@@ -80,7 +90,9 @@ git add -A && git commit -m "說明改了什麼" && git push
 
 ## 資料存在哪
 
-全部存在瀏覽器的 localStorage，只在這支手機上，不會上傳。
+紀錄存在瀏覽器的 localStorage，沒有自己的伺服器。
+使用 Gemini 解析時，API key 和收據圖片或文字會送到 Google；
+用捷徑的「裝置端」模型則不會離開手機。
 
 - `fridge.items.v1` — 食材清單
 - `fridge.settings.v1` — API key、型號、各分類預設保存天數

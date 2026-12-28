@@ -1,18 +1,13 @@
-/* 我的冰箱 — 第一階段：手動記錄 / 清單 / 吃掉 / 丟棄 */
-'use strict';
+/* 我的冰箱：畫面與資料存取。計算都在 logic.js */
+import {
+  DEFAULT_SHELF_LIFE, STATUS_TEXT,
+  todayStr, addDays, daysBetween, expiryLabel, isoToDateStr,
+  hasPrice, priceOf, summarize, toDraft, buildCsv,
+  buildShortcutPrompt, parseShortcutText, priceInSource, sourceLineFor,
+} from './logic.js';
 
 const ITEMS_KEY = 'fridge.items.v1';
 const SETTINGS_KEY = 'fridge.settings.v1';
-
-const DEFAULT_SHELF_LIFE = {
-  '蔬果': 5,
-  '蛋豆魚肉': 3,
-  '乳製品': 7,
-  '飲料': 30,
-  '冷凍': 90,
-  '調味料': 180,
-  '其他': 14,
-};
 
 const DEFAULT_SETTINGS = {
   apiKey: '',
@@ -72,42 +67,6 @@ let editingId = null;
 let sheetTargetId = null;
 let undoTimer = null;
 let addFormReturnView = 'view-list';   // 從哪個畫面進到新增／編輯，儲存後就回哪裡
-
-/* ── 日期 ──────────────────────────────── */
-
-/** 今天的 YYYY-MM-DD（本地時區，非 UTC） */
-function todayStr() {
-  const d = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-/** 'YYYY-MM-DD' → 本地當天零時的 Date */
-function parseDate(s) {
-  const [y, m, d] = s.split('-').map(Number);
-  return new Date(y, m - 1, d);
-}
-
-function addDays(dateStr, days) {
-  const d = parseDate(dateStr);
-  d.setDate(d.getDate() + Number(days));
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-function daysBetween(fromStr, toStr) {
-  return Math.round((parseDate(toStr) - parseDate(fromStr)) / 86400000);
-}
-
-/** 剩餘天數 → 顯示文字與警示等級 */
-function expiryLabel(expiry) {
-  const left = daysBetween(todayStr(), expiry);
-  if (left < 0) return { text: `過期 ${-left} 天`, level: 'is-danger', left };
-  if (left === 0) return { text: '今天到期', level: 'is-danger', left };
-  if (left === 1) return { text: '剩 1 天', level: 'is-danger', left };
-  if (left <= 3) return { text: `剩 ${left} 天`, level: 'is-warn', left };
-  return { text: `剩 ${left} 天`, level: '', left };
-}
 
 /* ── 畫面切換 ──────────────────────────── */
 
@@ -224,9 +183,12 @@ function openAddForm(item, returnView) {
   } else {
     clearImages();
     $('#f-receipt').value = '';
+    $('#f-shortcut').value = '';
+    $('#shortcut-status').textContent = '';
     $('#parse-status').textContent = '';
     $('#image-status').textContent = '';
-    showPane('pane-image');
+    // 沒有 Gemini 金鑰就不能上傳圖片，直接給捷徑分頁
+    showPane(settings.apiKey ? 'pane-image' : 'pane-shortcut');
   }
 
   if (item) {
@@ -236,7 +198,7 @@ function openAddForm(item, returnView) {
     $('#f-unit').value = item.unit || '';
     $('#f-bought').value = item.bought;
     $('#f-days').value = daysBetween(item.bought, item.expiry);
-    $('#f-price').value = Number.isFinite(Number(item.price)) ? item.price : '';
+    $('#f-price').value = hasPrice(item) ? item.price : '';
     $('#f-note').value = item.note || '';
   } else {
     $('#form-add').reset();
@@ -326,9 +288,10 @@ function buildPrompt(categories, fromImages) {
 請找出「買回家會放進冰箱或廚房的食品」，整理成清單。
 
 規則：
-1. 把商品的簡稱、縮寫還原成一般人講的食材名稱。
-   例如「特選豬絞肉300G」→「豬絞肉」、「林鳳營鮮乳936ML」→「鮮奶」。
-2. 從品名或欄位中抽出數量與單位。「300G」→ quantity=300、unit="克"；
+1. name 要完整照抄明細上的商品名稱，包含品牌、口味、產地和規格。
+   例如「林鳳營鮮乳936ML」就寫「林鳳營鮮乳936ML」，不要縮短成「鮮奶」。
+   不要翻譯、改寫，也不要補上明細裡沒有的品牌。品名分成兩行時請接起來。
+2. 另外從品名或欄位中抽出數量與單位。「300G」→ quantity=300、unit="克"；
    「936ML」→ quantity=936、unit="毫升"；沒寫重量的就用包裝數，例如 quantity=1、unit="盒"。
 3. price 填「這一項總共付了多少錢」的整數台幣金額，也就是明細上那一行的小計，**不是單價**。
    買 2 盒雞蛋共 178 元，price 就填 178，不要填 89。
@@ -507,19 +470,6 @@ function hasApiKey(el) {
   return false;
 }
 
-function toDraft(r) {
-  return {
-    id: newId(),
-    name: String(r.name || '').trim() || '未命名',
-    category: settings.shelfLife[r.category] != null ? r.category : '其他',
-    quantity: Number.isFinite(Number(r.quantity)) ? Number(r.quantity) : 1,
-    unit: String(r.unit || '').trim(),
-    price: Number.isFinite(Number(r.price)) ? Math.max(0, Math.round(Number(r.price))) : 0,
-    days: Number.isFinite(Number(r.shelfDays)) ? Math.max(0, Math.round(r.shelfDays)) : 7,
-    note: '',
-  };
-}
-
 /** 網路卡住時不能無限等下去，時間到就中止並告訴使用者 */
 const PARSE_TIMEOUT_MS = 60000;
 const PARSE_IDLE_LABEL = 'AI 解析';
@@ -573,10 +523,8 @@ async function runParse({ text, imageParts, statusEl, btn, emptyMsg }) {
       return;
     }
 
-    drafts = result.map(toDraft);
     statusEl.textContent = '';
-    renderDrafts();
-    showView('view-confirm');
+    openConfirm(result, 'AI 猜的保存天數不一定準，尤其生鮮，請自己調整。');
   } catch (err) {
     if (timedOut) {
       showError(statusEl, '等太久沒有回應，可能是網路不穩或圖片太大。請再按一次，或改用「貼上文字」。');
@@ -644,6 +592,77 @@ async function parseImages() {
   });
 }
 
+/** 把解析結果放進確認頁。不管來源是哪一種，都要經過這一頁才會存 */
+function openConfirm(rows, note, source = '') {
+  drafts = rows.map((r) => {
+    const d = { id: newId(), ...toDraft(r, settings.shelfLife) };
+    if (source) {
+      const warnings = [];
+      d.sourceLine = sourceLineFor(d.name, source);
+      if (!d.sourceLine) warnings.push('原文裡找不到這個品名，請對照收據。');
+      if (d.price !== null && !priceInSource(d.price, source)) {
+        warnings.push('原文裡找不到這個價格，請對照收據。');
+      }
+      d.warning = warnings.join('\n');
+    }
+    return d;
+  });
+  $('#confirm-note').textContent = note;
+  renderDrafts();
+  showView('view-confirm');
+  fitDraftNames();   // 畫面顯示之後才量得到高度
+}
+
+/* ── iPhone 捷徑匯入 ───────────────────── */
+
+function importShortcut() {
+  const statusEl = $('#shortcut-status');
+  const { rows, skipped, source } = parseShortcutText($('#f-shortcut').value);
+
+  if (!rows.length) {
+    showError(statusEl, '沒有讀到品項。請先執行「冰箱收據」捷徑，再貼上它複製的結果。');
+    return;
+  }
+  statusEl.textContent = '';
+  const notes = ['保存天數用的是設定頁的分類預設值。請對照收據確認品名、數量和價格。'];
+  if (!source) notes.push('結果裡沒有附上收據原文，所以無法檢查價格。');
+  if (skipped.length) notes.push(`有 ${skipped.length} 行看不懂，沒有匯入：${skipped.join('；')}`);
+  openConfirm(rows, notes.join('\n'), source);
+}
+
+/** 讀剪貼板需要使用者同意；讀不到就請他自己貼到文字框 */
+async function pasteShortcut() {
+  try {
+    $('#f-shortcut').value = await navigator.clipboard.readText();
+  } catch {
+    showError($('#shortcut-status'), '讀不到剪貼板。請長按下面的文字框貼上，再按「匯入」。');
+    return;
+  }
+  importShortcut();
+}
+
+async function copyShortcutPrompt() {
+  const statusEl = $('#prompt-status');
+  const text = buildShortcutPrompt(Object.keys(settings.shelfLife));
+  $('#shortcut-prompt').value = text;
+  try {
+    await navigator.clipboard.writeText(text);
+    statusEl.className = 'hint is-ok';
+    statusEl.textContent = '已複製提示詞。';
+  } catch {
+    showError(statusEl, '無法自動複製，請長按上面的文字全選後複製。');
+  }
+}
+
+function fitDraftNames() {
+  document.querySelectorAll('.draft-head textarea').forEach(fitHeight);
+}
+
+function fitHeight(el) {
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+}
+
 function renderDrafts() {
   const box = $('#confirm-list');
   box.innerHTML = '';
@@ -656,10 +675,16 @@ function renderDrafts() {
     const head = document.createElement('div');
     head.className = 'draft-head';
 
-    const nameInput = document.createElement('input');
-    nameInput.type = 'text';
+    // 用 textarea 才能換行顯示完整品名；內容本身仍是一行
+    const nameInput = document.createElement('textarea');
+    nameInput.rows = 1;
     nameInput.value = d.name;
-    nameInput.addEventListener('input', () => { d.name = nameInput.value; });
+    nameInput.setAttribute('aria-label', '品名');
+    nameInput.addEventListener('input', () => {
+      if (/\n/.test(nameInput.value)) nameInput.value = nameInput.value.replace(/\n/g, '');
+      d.name = nameInput.value;
+      fitHeight(nameInput);
+    });
 
     const del = document.createElement('button');
     del.type = 'button';
@@ -669,6 +694,7 @@ function renderDrafts() {
     del.addEventListener('click', () => {
       drafts = drafts.filter((x) => x.id !== d.id);
       renderDrafts();
+      fitDraftNames();
     });
 
     head.append(nameInput, del);
@@ -711,10 +737,25 @@ function renderDrafts() {
     priceInput.inputMode = 'numeric';
     priceInput.min = '0';
     priceInput.step = '1';
-    priceInput.value = d.price;
+    priceInput.value = d.price ?? '';
+    priceInput.placeholder = '沒讀到';
     priceInput.addEventListener('input', () => {
-      d.price = priceInput.value === '' ? 0 : Math.max(0, Math.round(Number(priceInput.value)));
+      d.price = priceInput.value === '' ? null : Math.max(0, Math.round(Number(priceInput.value)));
+      // 使用者已經自己確認過價格，只留下品名的提醒
+      warning.textContent = (d.warning || '').split('\n').filter((w) => !w.includes('價格')).join('\n');
+      warning.hidden = !warning.textContent;
     });
+
+    // 品名可能被模型縮短，附上原文那一行方便對照
+    const sourceLine = document.createElement('p');
+    sourceLine.className = 'draft-source';
+    sourceLine.textContent = d.sourceLine ? `原文：${d.sourceLine}` : '';
+    sourceLine.hidden = !d.sourceLine;
+
+    const warning = document.createElement('p');
+    warning.className = 'draft-warning';
+    warning.textContent = d.warning || '';
+    warning.hidden = !d.warning;
 
     const expiryLine = document.createElement('p');
     expiryLine.className = 'draft-expiry';
@@ -744,7 +785,7 @@ function renderDrafts() {
     noteInput.value = d.note;
     noteInput.addEventListener('input', () => { d.note = noteInput.value; });
 
-    card.append(head, grid, grid2, noteInput, expiryLine);
+    card.append(head, sourceLine, grid, grid2, warning, noteInput, expiryLine);
     box.append(card);
   }
 
@@ -773,7 +814,7 @@ function commitDrafts() {
       category: d.category,
       quantity: Number.isFinite(d.quantity) ? d.quantity : null,
       unit: d.unit.trim(),
-      price: Number.isFinite(Number(d.price)) ? Number(d.price) : 0,
+      price: d.price,
       note: d.note.trim(),
       bought: today,
       expiry: addDays(today, d.days),
@@ -785,6 +826,7 @@ function commitDrafts() {
   drafts = [];
   clearImages();
   $('#f-receipt').value = '';
+  $('#f-shortcut').value = '';
   saveItems(items);
   render();
   showView('view-list');
@@ -795,31 +837,12 @@ function commitDrafts() {
 
 let historyRange = '30';
 
-/** ISO 時間戳 → 本地時區的 YYYY-MM-DD */
-function isoToDateStr(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
 function shortDate(dateStr) {
   return dateStr ? dateStr.slice(5).replace('-', '/') : '';
 }
 
 function money(n) {
   return `$${Math.round(n).toLocaleString('en-US')}`;
-}
-
-/** 沒有價格的舊資料當 0 計算，但顯示時要能分辨「0 元」和「沒填」 */
-function priceOf(it) {
-  const n = Number(it.price);
-  return Number.isFinite(n) ? n : 0;
-}
-
-function hasPrice(it) {
-  return Number.isFinite(Number(it.price));
 }
 
 function statCard(label, value, sub, danger) {
@@ -889,11 +912,10 @@ function historyRow(it) {
   const meta = document.createElement('div');
   meta.className = 'hist-meta';
 
-  const tagText = { in_fridge: '在冰箱', used: '已吃掉', discarded: '已丟棄' };
   const tagClass = { used: ' is-used', discarded: ' is-discarded' };
   const tag = document.createElement('span');
   tag.className = 'hist-tag' + (tagClass[it.status] || '');
-  tag.textContent = tagText[it.status] || it.status;
+  tag.textContent = STATUS_TEXT[it.status] || it.status;
   meta.append(tag);
 
   const qty = it.quantity ? `${formatQty(it.quantity)} ${it.unit || ''}`.trim() : '';
@@ -934,13 +956,8 @@ function renderHistory() {
   );
 
   const from = historyRange === 'all' ? null : addDays(todayStr(), -Number(historyRange));
-  const inRange = (dateStr) => !from || (!!dateStr && dateStr >= from);
-
-  // 支出看購買日；浪費看丟棄的時間
-  const bought = items.filter((it) => inRange(it.bought));
-  const discarded = items.filter(
-    (it) => it.status === 'discarded' && inRange(isoToDateStr(it.removedAt)),
-  );
+  const { bought, discarded, totalSpent, wasted, boughtThenWasted, wastePct, missingPrice } =
+    summarize(items, from);
 
   if (!bought.length && !discarded.length) {
     const empty = document.createElement('div');
@@ -950,10 +967,6 @@ function renderHistory() {
     return;
   }
 
-  const totalSpent = bought.reduce((s, it) => s + priceOf(it), 0);
-  const wasted = discarded.reduce((s, it) => s + priceOf(it), 0);
-  const wastePct = totalSpent > 0 ? Math.round((wasted / totalSpent) * 100) : 0;
-
   const grid = document.createElement('div');
   grid.className = 'stat-grid';
   grid.append(
@@ -961,19 +974,24 @@ function renderHistory() {
     statCard(
       '丟掉的錢',
       money(wasted),
-      wasted > 0 ? `佔 ${wastePct}%・${discarded.length} 項` : '沒有浪費',
+      discarded.length ? `這段期間丟棄 ${discarded.length} 項` : '沒有丟棄',
       wasted > 0,
     ),
   );
   box.append(grid);
 
-  const missing = bought.filter((it) => !hasPrice(it)).length;
-  if (missing) {
+  if (boughtThenWasted > 0) {
+    const line = document.createElement('p');
+    line.className = 'hist-note-line';
+    line.textContent =
+      `這段期間買的食材，已丟掉 ${wastePct}%（${money(boughtThenWasted)} / ${money(totalSpent)}）。`;
+    box.append(line);
+  }
+
+  if (missingPrice) {
     const note = document.createElement('p');
-    note.className = 'hint';
-    note.style.padding = '12px 18px 0';
-    note.style.margin = '0';
-    note.textContent = `其中 ${missing} 項沒有價格（加入價格功能之前記錄的），沒有計入金額。`;
+    note.className = 'hist-note-line';
+    note.textContent = `其中 ${missingPrice} 項沒有填價格，沒有計入金額。`;
     box.append(note);
   }
 
@@ -1034,33 +1052,10 @@ function renderHistory() {
   box.append(actions);
 }
 
-/** 匯出全部資料成 CSV。單價要算的話在試算表裡用 總價 / 數量 就好 */
 function exportCsv() {
-  const header = ['名稱', '分類', '數量', '單位', '總價', '購買日', '到期日', '狀態', '處理日期', '註解'];
-  const statusText = { in_fridge: '在冰箱', used: '已吃掉', discarded: '已丟棄' };
-
-  const rows = items.map((it) => [
-    it.name,
-    it.category,
-    it.quantity ?? '',
-    it.unit || '',
-    hasPrice(it) ? Number(it.price) : '',
-    it.bought || '',
-    it.expiry || '',
-    statusText[it.status] || it.status,
-    isoToDateStr(it.removedAt),
-    it.note || '',
-  ]);
-
-  const escape = (v) => {
-    const s = String(v ?? '');
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const csv = [header, ...rows].map((r) => r.map(escape).join(',')).join('\r\n');
-
   // 開頭加 BOM，Excel 才會認得這是 UTF-8，中文不會變亂碼。
   // 寫成 \uFEFF 而不是直接打那個字元——它是隱形的，原始碼裡看不出來。
-  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob(['\uFEFF' + buildCsv(items)], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `fridge-${todayStr()}.csv`;
@@ -1135,6 +1130,9 @@ function renderSettings() {
   $('#key-status').textContent = '';
   $('#key-status').className = 'hint';
   $('#model-list').hidden = true;
+
+  $('#shortcut-prompt').value = buildShortcutPrompt(Object.keys(settings.shelfLife));
+  $('#prompt-status').textContent = '';
 
   const box = $('#shelf-life-editor');
   box.innerHTML = '';
@@ -1314,6 +1312,9 @@ $('#f-images').addEventListener('change', (e) => {
 });
 $('#btn-parse-image').addEventListener('click', parseImages);
 
+$('#btn-paste-shortcut').addEventListener('click', pasteShortcut);
+$('#btn-import-shortcut').addEventListener('click', importShortcut);
+$('#btn-copy-prompt').addEventListener('click', copyShortcutPrompt);
 $('#btn-parse').addEventListener('click', parseReceiptText);
 $('#btn-commit').addEventListener('click', commitDrafts);
 $('#confirm-back').addEventListener('click', () => showView('view-add'));

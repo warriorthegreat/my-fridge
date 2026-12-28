@@ -97,7 +97,7 @@ body {
 .row-main { flex: 1; min-width: 0; }
 .row-name {
   font-size: 16px; font-weight: 550;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  overflow-wrap: anywhere;   /* 品名含品牌和規格，要完整顯示 */
 }
 .row-meta { font-size: 13px; color: var(--text-dim); margin-top: 2px; }
 
@@ -337,7 +337,12 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .primary-btn:disabled { opacity: .5; cursor: default; }
 
 /* ── 確認清單 ───────────────────────────── */
-.confirm-note { padding: 14px 18px 0; margin: 0; }
+.confirm-note { padding: 14px 18px 0; margin: 0; white-space: pre-line; }
+.hist-note-line { font-size: 13px; color: var(--text-dim); padding: 10px 18px 0; margin: 0; }
+.guide { font-size: 14px; line-height: 1.6; }
+.guide summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.guide ol { padding-left: 1.4em; }
+.guide li { margin-bottom: 8px; }
 .confirm-list { padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; }
 
 .draft {
@@ -348,7 +353,8 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   display: flex; flex-direction: column; gap: 10px;
 }
 .draft-head { display: flex; align-items: center; gap: 10px; }
-.draft-head input { flex: 1; font-weight: 550; }
+.draft-head textarea { flex: 1; min-width: 0; min-height: 0; font-size: 16px; font-weight: 550; resize: none; overflow: hidden; }
+.draft-source { font-size: 13px; color: var(--text-dim); margin: 0; overflow-wrap: anywhere; }
 .draft-del {
   flex-shrink: 0;
   background: none; border: 0; cursor: pointer;
@@ -361,6 +367,7 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .draft-grid > label.col-narrow { flex: .8; }  /* 天數通常只有一兩位數 */
 .draft-grid span { font-size: 12px; color: var(--text-dim); }
 .draft-grid input, .draft-grid select { padding: 9px 10px; font-size: 15px; }
+.draft-warning { white-space: pre-line; font-size: 13px; color: var(--danger); margin: 0; }
 .draft-expiry { font-size: 12px; color: var(--text-dim); margin: -2px 0 0; }
 
 .confirm-actions {
