@@ -1,5 +1,5 @@
-/* 離線快取：改版時把 VERSION 加一，舊快取會自動清掉 */
-const VERSION = 'fridge-v10';
+/* 離線快取：改版時把 VERSION 和 logic.js 的 APP_VERSION 一起加一，舊快取會自動清掉 */
+const VERSION = 'fridge-v11';
 const SHELL = [
   './',
   './index.html',
@@ -14,7 +14,7 @@ const SHELL = [
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
-    caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()),
+    caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()),
   );
 });
 
@@ -33,8 +33,10 @@ self.addEventListener('fetch', (e) => {
   // 只快取自家檔案；Gemini API 一律走網路
   if (new URL(request.url).origin !== self.location.origin) return;
 
+  // GitHub Pages 讓瀏覽器保留檔案 10 分鐘。no-cache 會先向伺服器確認有沒有新版，
+  // 否則改版後重開 app 仍會看到舊畫面。
   e.respondWith(
-    fetch(request)
+    fetch(request, { cache: 'no-cache' })
       .then((res) => {
         // 只快取成功的回應。否則伺服器暫時回 404/500 時，
         // 那個壞回應會被存起來，之後離線一直吐給使用者。

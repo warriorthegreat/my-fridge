@@ -85,8 +85,8 @@ git add -A && git commit -m "說明改了什麼" && git push
 
 推上去約一分鐘後 GitHub Pages 會自動重新建置。
 
-記得同時把 `sw.js` 裡的 `VERSION` 加一（例如 `fridge-v4` → `fridge-v5`），
-否則手機上可能還是讀到舊的快取檔案。
+記得同時把 `sw.js` 的 `VERSION` 和 `logic.js` 的 `APP_VERSION` 加一（測試會檢查兩者一致）。
+手機上可以在設定頁最下面看到目前版本，並按「重新載入最新版」。
 
 ## 資料存在哪
 

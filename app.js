@@ -1,6 +1,6 @@
 /* 我的冰箱：畫面與資料存取。計算都在 logic.js */
 import {
-  DEFAULT_SHELF_LIFE, STATUS_TEXT,
+  APP_VERSION, DEFAULT_SHELF_LIFE, STATUS_TEXT,
   todayStr, addDays, daysBetween, expiryLabel, isoToDateStr,
   hasPrice, priceOf, summarize, toDraft, buildCsv,
   buildShortcutPrompt, parseShortcutText, priceInSource, sourceLineFor,
@@ -1136,6 +1136,7 @@ function renderSettings() {
   $('#shortcut-prompt').value = buildShortcutPrompt(Object.keys(settings.shelfLife));
   $('#prompt-status').textContent = '';
   $('#restore-status').textContent = '';
+  $('#app-version').textContent = `目前版本：${APP_VERSION}`;
 
   const box = $('#shelf-life-editor');
   box.innerHTML = '';
@@ -1386,6 +1387,7 @@ $('#s-model').addEventListener('change', (e) => {
   saveSettings(settings);
 });
 $('#btn-test-key').addEventListener('click', testApiKey);
+$('#btn-reload').addEventListener('click', () => location.reload());
 $('#btn-export').addEventListener('click', exportBackup);
 $('#btn-restore').addEventListener('click', () => $('#f-restore').click());
 $('#f-restore').addEventListener('change', (e) => {

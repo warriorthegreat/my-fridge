@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-  DEFAULT_SHELF_LIFE, addDays, daysBetween, expiryLabel, numberOrNull, hasPrice,
+  APP_VERSION, DEFAULT_SHELF_LIFE, addDays, daysBetween, expiryLabel, numberOrNull, hasPrice,
   summarize, toDraft, buildCsv, buildShortcutPrompt, parseShortcutText, priceInSource, sourceLineFor,
   buildBackup, readBackup,
 } from '../logic.js';
@@ -236,4 +237,9 @@ test('壞掉的紀錄略過並計數', () => {
   assert.equal(r.added.length, 1);
   assert.equal(r.added[0].category, '其他');
   assert.deepEqual(r.shelfLife, {});
+});
+
+test('設定頁的版本和離線快取的版本一致', () => {
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  assert.match(sw, new RegExp(`'fridge-v${APP_VERSION}'`));
 });
