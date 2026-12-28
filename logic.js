@@ -257,3 +257,65 @@ export function buildCsv(items) {
   };
   return [header, ...rows].map((r) => r.map(escape).join(',')).join('\r\n');
 }
+
+/* ── 備份與還原 ────────────────────────── */
+
+/** 備份檔可能被傳到雲端或給別人，所以不放 API key */
+export function buildBackup(items, settings) {
+  const { apiKey, ...safe } = settings;
+  return JSON.stringify({ items, settings: safe }, null, 2);
+}
+
+function isDateStr(s) {
+  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && addDays(s, 0) === s;
+}
+
+function isValidItem(it) {
+  return !!it && typeof it === 'object'
+    && typeof it.id === 'string' && it.id !== ''
+    && typeof it.name === 'string' && it.name.trim() !== ''
+    && Object.hasOwn(STATUS_TEXT, it.status)
+    && isDateStr(it.bought) && isDateStr(it.expiry);
+}
+
+/**
+ * 讀備份檔，挑出目前沒有的紀錄。只新增、不覆蓋也不刪除，
+ * 所以選錯檔案或重複還原都不會弄丟現有資料。
+ * 格式不對就丟出錯誤；個別壞掉的紀錄略過並回報筆數。
+ */
+export function readBackup(text, currentItems) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('這不是冰箱的備份檔。');
+  }
+  if (!Array.isArray(data?.items)) throw new Error('這不是冰箱的備份檔。');
+
+  const seen = new Set(currentItems.map((it) => it.id));
+  const added = [];
+  let duplicate = 0;
+  let invalid = 0;
+  for (const it of data.items) {
+    if (!isValidItem(it)) {
+      invalid += 1;
+    } else if (seen.has(it.id)) {
+      duplicate += 1;
+    } else {
+      seen.add(it.id);
+      added.push({
+        ...it,
+        category: Object.hasOwn(DEFAULT_SHELF_LIFE, it.category) ? it.category : '其他',
+        unit: String(it.unit ?? ''),
+        note: String(it.note ?? ''),
+      });
+    }
+  }
+
+  const shelfLife = {};
+  for (const cat of Object.keys(DEFAULT_SHELF_LIFE)) {
+    const days = numberOrNull(data.settings?.shelfLife?.[cat]);
+    if (days !== null) shelfLife[cat] = days;
+  }
+  return { added, duplicate, invalid, shelfLife };
+}

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_SHELF_LIFE, addDays, daysBetween, expiryLabel, numberOrNull, hasPrice,
   summarize, toDraft, buildCsv, buildShortcutPrompt, parseShortcutText, priceInSource, sourceLineFor,
+  buildBackup, readBackup,
 } from '../logic.js';
 
 const item = (over) => ({
@@ -194,4 +195,45 @@ test('不是每一項都有代號時，保留品名開頭的數字', () => {
 test('CSV 處理逗號、引號，沒價格留空', () => {
   const [, row] = buildCsv([item({ name: '大,"小"', price: null, note: 'a' })]).split('\r\n');
   assert.equal(row, '"大,""小""",蔬果,1,盒,,2026-09-10,2026-09-15,在冰箱,,a');
+});
+
+/* 備份與還原 */
+const settings = { apiKey: 'test-key', model: 'm', shelfLife: { ...DEFAULT_SHELF_LIFE, '飲料': 7 } };
+
+test('備份檔不含 API key，其他資料都在', () => {
+  const text = buildBackup([item({ id: 'a' })], settings);
+  assert.doesNotMatch(text, /apiKey|test-key/);
+  assert.equal(settings.apiKey, 'test-key');   // 不能動到使用中的設定
+});
+
+test('備份後在空的冰箱還原，內容完全相同', () => {
+  const items = [
+    item({ id: 'a', note: '' }),
+    item({ id: 'b', note: '一半', status: 'discarded', removedAt: '2026-09-12T12:00:00Z', price: null }),
+  ];
+  const r = readBackup(buildBackup(items, settings), []);
+  assert.deepEqual(r.added, items);
+  assert.equal(r.shelfLife['飲料'], 7);
+});
+
+test('還原不覆蓋現有紀錄，重複還原也不會變兩份', () => {
+  const text = buildBackup([item({ id: 'a', name: '舊名' }), item({ id: 'b' }), item({ id: 'b' })], settings);
+  const r = readBackup(text, [item({ id: 'a', name: '新名' })]);
+  assert.deepEqual(r.added.map((x) => x.id), ['b']);
+  assert.equal(r.duplicate, 2);
+});
+
+test('不是備份檔就拒絕', () => {
+  for (const text of ['', 'abc', 'null', '[]', '{"items":{}}']) {
+    assert.throws(() => readBackup(text, []), /不是冰箱的備份檔/);
+  }
+});
+
+test('壞掉的紀錄略過並計數', () => {
+  const bad = [null, {}, item({ id: 'x', expiry: '2026-02-31' }), item({ id: 'y', status: '?' }), item({ id: '' })];
+  const r = readBackup(JSON.stringify({ items: [...bad, item({ id: 'ok', category: '零食' })] }), []);
+  assert.equal(r.invalid, 5);
+  assert.equal(r.added.length, 1);
+  assert.equal(r.added[0].category, '其他');
+  assert.deepEqual(r.shelfLife, {});
 });

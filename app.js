@@ -4,6 +4,7 @@ import {
   todayStr, addDays, daysBetween, expiryLabel, isoToDateStr,
   hasPrice, priceOf, summarize, toDraft, buildCsv,
   buildShortcutPrompt, parseShortcutText, priceInSource, sourceLineFor,
+  buildBackup, readBackup,
 } from './logic.js';
 
 const ITEMS_KEY = 'fridge.items.v1';
@@ -1134,6 +1135,7 @@ function renderSettings() {
 
   $('#shortcut-prompt').value = buildShortcutPrompt(Object.keys(settings.shelfLife));
   $('#prompt-status').textContent = '';
+  $('#restore-status').textContent = '';
 
   const box = $('#shelf-life-editor');
   box.innerHTML = '';
@@ -1257,7 +1259,7 @@ async function testApiKey() {
 }
 
 function exportBackup() {
-  const blob = new Blob([JSON.stringify({ items, settings }, null, 2)], {
+  const blob = new Blob([buildBackup(items, settings)], {
     type: 'application/json',
   });
   const a = document.createElement('a');
@@ -1265,6 +1267,36 @@ function exportBackup() {
   a.download = `fridge-backup-${todayStr()}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function restoreBackup(file) {
+  const statusEl = $('#restore-status');
+  statusEl.className = 'hint';
+  statusEl.textContent = '';
+
+  try {
+    const { added, duplicate, invalid, shelfLife } = readBackup(await file.text(), items);
+    const ok = confirm(
+      `要從備份加入 ${added.length} 筆紀錄嗎？\n`
+      + `已經有的 ${duplicate} 筆會保留現在的內容。\n`
+      + '各分類的預設保存天數會改成備份裡的設定。',
+    );
+    if (!ok) return;
+
+    const nextItems = [...items, ...added];
+    saveItems(nextItems);          // 空間不足會丟出錯誤，先存成功才更新畫面用的資料
+    items = nextItems;
+    settings.shelfLife = { ...settings.shelfLife, ...shelfLife };
+    saveSettings(settings);
+    render();
+    renderSettings();
+
+    statusEl.className = 'hint is-ok';
+    statusEl.textContent = `已加入 ${added.length} 筆紀錄。`
+      + (invalid ? `有 ${invalid} 筆格式不完整，沒有匯入。` : '');
+  } catch (err) {
+    showError(statusEl, `還原失敗：${err.message}`);
+  }
 }
 
 /* ── 事件綁定 ──────────────────────────── */
@@ -1355,6 +1387,12 @@ $('#s-model').addEventListener('change', (e) => {
 });
 $('#btn-test-key').addEventListener('click', testApiKey);
 $('#btn-export').addEventListener('click', exportBackup);
+$('#btn-restore').addEventListener('click', () => $('#f-restore').click());
+$('#f-restore').addEventListener('change', (e) => {
+  const [file] = e.target.files;
+  if (file) restoreBackup(file);
+  e.target.value = '';           // 清空才能重選同一個檔案
+});
 $('#btn-clear').addEventListener('click', () => {
   if (!confirm('確定要清空所有食材紀錄嗎？此動作無法復原。')) return;
   items = [];
