@@ -131,7 +131,7 @@ test('看不懂的行會回報，不會默默丟掉', () => {
 });
 
 test('空白內容不會出錯', () => {
-  assert.deepEqual(parseShortcutText(''), { rows: [], skipped: [], source: '' });
+  assert.deepEqual(parseShortcutText(''), { rows: [], skipped: [], excluded: [], source: '' });
   assert.deepEqual(parseShortcutText(undefined).rows, []);
 });
 
@@ -164,6 +164,30 @@ test('找得到品名在原文的那一行，縮短的品名看得出完整寫�
   assert.equal(sourceLineFor('光泉鮮乳936ml', source), '');
   assert.equal(sourceLineFor('', source), '');
   assert.equal(sourceLineFor('鮮乳', '林鳳營鮮乳\n光泉鮮乳'), '林鳳營鮮乳／光泉鮮乳');
+});
+
+test('全聯實際明細：去掉代號、排除非食品、對得到原文', () => {
+  const r = parseShortcutText(`【品項】
+82 兩用袋13.9公升|冷凍|5|袋|0
+91 香蕉（產銷履歷）|蔬果|1|串|69
+41 陽光黃金豆豆漿|冷凍|1|罐|37
+92 奧利塔精緻橄欖|調味料|1|罐|219
+22 金瑞益純麻油|調味料|1|瓶|152
+85 生活良好芝麻醬|調味料|1|罐|139
+［原文］
+91 香蕉(產銷履歷)
+1
+69`);
+  assert.deepEqual(r.excluded, ['82 兩用袋13.9公升']);
+  assert.deepEqual(r.rows.map((x) => x.name),
+    ['香蕉（產銷履歷）', '陽光黃金豆豆漿', '奧利塔精緻橄欖', '金瑞益純麻油', '生活良好芝麻醬']);
+  assert.equal(r.rows.reduce((s, x) => s + Number(x.price), 0), 616);
+  assert.equal(sourceLineFor(r.rows[0].name, r.source), '91 香蕉(產銷履歷)');
+});
+
+test('不是每一項都有代號時，保留品名開頭的數字', () => {
+  const r = parseShortcutText('18 天生啤酒|飲料|1|罐|45\n鮮奶|乳製品|1|瓶|95');
+  assert.equal(r.rows[0].name, '18 天生啤酒');
 });
 
 /* CSV */

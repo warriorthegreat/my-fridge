@@ -138,11 +138,11 @@ export function buildShortcutPrompt(categories) {
 品名|分類|數量|單位|總價
 
 規則：
-1. 品名要完整照抄，包含品牌、口味和規格，不要縮短或改寫。品名分成兩行就接起來。
-2. 分類只能是：${categories.join('、')}。
+1. 品名要完整照抄，包含品牌、口味和規格，不要縮短或改寫。品名分成兩行就接起來。品名最前面的兩位數代號不要寫。
+2. 分類只能是：${categories.join('、')}。豆漿、果汁、茶是飲料，不是冷凍；只有冷凍食品才算冷凍。
 3. 總價是這一項實際付的金額，只寫數字。看不出來就寫 0。
-4. 數量是購買的件數，看不出來就寫 1。
-5. 不要列出非食品、折扣、小計、合計、點數、發票號碼。
+4. 數量是購買的件數，不是金額，看不出來就寫 1。單位看不出來就留空，不要猜。
+5. 不要列出非食品，例如兩用袋、購物袋、垃圾袋、洗潔精、印花貼紙。也不要列出折扣、小計、合計、點數、發票號碼。
 6. 只能寫明細裡有的東西，不要自己增加。
 7. 品名和價格可能分開排列，請依照出現的順序配對。
 8. 只輸出清單，不要標題和說明。
@@ -153,16 +153,24 @@ export function buildShortcutPrompt(categories) {
 購物明細：`;
 }
 
+/** 提示詞已要求排除，但小模型會漏掉。只放明確不是食品的詞，寧可漏抓也不要誤刪 */
+const NOT_FOOD = /兩用袋|購物袋|塑膠袋|垃圾袋|印花|貼紙|洗潔精|清潔劑|洗衣精|洗髮|衛生紙|牙膏|電池/;
+
+/** 全聯明細的品名前面有兩位數代號，例如「91 香蕉」 */
+const ITEM_CODE = /^\d{2}\s+(?=\D)/;
+
 /**
  * 解析捷徑複製的文字。格式：
  *   [品項]
  *   品名|分類|數量|單位|總價
  *   [原文]
  *   文字辨識的原始結果
- * 看不懂的行放進 skipped 告訴使用者，不要默默丟掉。
+ * 看不懂的行放進 skipped、非食品放進 excluded 告訴使用者，不要默默丟掉。
  */
 export function parseShortcutText(text) {
-  const all = String(text || '').replace(/\r\n?/g, '\n');
+  const all = String(text || '').replace(/\r\n?/g, '\n')
+    // 手機輸入法可能打成全形括號
+    .replace(/[［【\[]\s*(品項|原文)\s*[\]】］]/g, '[$1]');
   const cutAt = all.indexOf(SOURCE_MARK);
   const source = cutAt === -1 ? '' : all.slice(cutAt + SOURCE_MARK.length).trim();
   let body = cutAt === -1 ? all : all.slice(0, cutAt);
@@ -171,6 +179,7 @@ export function parseShortcutText(text) {
 
   const rows = [];
   const skipped = [];
+  const excluded = [];
   for (const raw of body.split('\n')) {
     let line = raw.replace(/｜/g, '|').trim().replace(/^(?:[-*•]|\d+[.、)])\s+/, '');
     // 頭尾都有分隔線才是表格；只有尾端有，代表最後的價格是空的
@@ -184,9 +193,15 @@ export function parseShortcutText(text) {
       continue;
     }
     const [name, category, quantity, unit, price] = cells;
-    rows.push({ name, category, quantity, unit, price });
+    if (NOT_FOOD.test(name)) excluded.push(name);
+    else rows.push({ name, category, quantity, unit, price });
   }
-  return { rows, skipped, source };
+
+  // 每一項都有兩位數開頭才當成代號拿掉，避免誤刪品名本身的數字
+  if (rows.length > 1 && rows.every((r) => ITEM_CODE.test(r.name))) {
+    for (const r of rows) r.name = r.name.replace(ITEM_CODE, '');
+  }
+  return { rows, skipped, excluded, source };
 }
 
 /** 價格有沒有出現在原文裡。用來抓模型自己編出來的數字 */

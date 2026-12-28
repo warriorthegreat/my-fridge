@@ -617,7 +617,7 @@ function openConfirm(rows, note, source = '') {
 
 function importShortcut() {
   const statusEl = $('#shortcut-status');
-  const { rows, skipped, source } = parseShortcutText($('#f-shortcut').value);
+  const { rows, skipped, excluded, source } = parseShortcutText($('#f-shortcut').value);
 
   if (!rows.length) {
     showError(statusEl, '沒有讀到品項。請先執行「冰箱收據」捷徑，再貼上它複製的結果。');
@@ -625,7 +625,8 @@ function importShortcut() {
   }
   statusEl.textContent = '';
   const notes = ['保存天數用的是設定頁的分類預設值。請對照收據確認品名、數量和價格。'];
-  if (!source) notes.push('結果裡沒有附上收據原文，所以無法檢查價格。');
+  if (!source) notes.push('結果裡沒有附上收據原文，所以無法檢查品名和價格。請確認捷徑的「文字」動作有 [原文] 和「重複結果」。');
+  if (excluded.length) notes.push(`已排除非食品：${excluded.join('、')}`);
   if (skipped.length) notes.push(`有 ${skipped.length} 行看不懂，沒有匯入：${skipped.join('；')}`);
   openConfirm(rows, notes.join('\n'), source);
 }
