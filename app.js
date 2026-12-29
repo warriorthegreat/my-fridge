@@ -6,6 +6,10 @@ import {
   buildShortcutPrompt, parseShortcutText, priceInSource, sourceLineFor,
   buildBackup, readBackup,
 } from './logic.js';
+import { isDemo, buildDemoItems, DEMO_SHORTCUT } from './demo.js';
+
+/** 範例模式：資料只放在記憶體，不讀也不寫使用者的紀錄和設定 */
+const DEMO = isDemo(location.search);
 
 const ITEMS_KEY = 'fridge.items.v1';
 const SETTINGS_KEY = 'fridge.settings.v1';
@@ -33,6 +37,7 @@ function newId() {
 /* ── 儲存 ──────────────────────────────── */
 
 function loadItems() {
+  if (DEMO) return buildDemoItems();
   try {
     const raw = JSON.parse(localStorage.getItem(ITEMS_KEY) || '[]');
     return Array.isArray(raw) ? raw : [];
@@ -42,10 +47,12 @@ function loadItems() {
 }
 
 function saveItems(items) {
+  if (DEMO) return;
   localStorage.setItem(ITEMS_KEY, JSON.stringify(items));
 }
 
 function loadSettings() {
+  if (DEMO) return structuredClone(DEFAULT_SETTINGS);
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
     return {
@@ -59,6 +66,7 @@ function loadSettings() {
 }
 
 function saveSettings(s) {
+  if (DEMO) return;
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
 }
 
@@ -184,7 +192,7 @@ function openAddForm(item, returnView) {
   } else {
     clearImages();
     $('#f-receipt').value = '';
-    $('#f-shortcut').value = '';
+    $('#f-shortcut').value = DEMO ? DEMO_SHORTCUT : '';
     $('#shortcut-status').textContent = '';
     $('#parse-status').textContent = '';
     $('#image-status').textContent = '';
@@ -1408,9 +1416,19 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) render();
 });
 
+/* 範例模式：藏起會用到金鑰、檔案或剪貼板的功能 */
+if (DEMO) {
+  document.body.classList.add('is-demo');
+  document.querySelectorAll('[data-demo-only]').forEach((el) => { el.hidden = false; });
+  document.querySelectorAll('[data-demo-hide]').forEach((el) => { el.hidden = true; });
+  $('#f-shortcut').rows = 13;
+  $('#btn-import-shortcut').className = 'primary-btn';
+}
+
 render();
 
-if ('serviceWorker' in navigator) {
+// 訪客只是試用，不需要安裝離線快取
+if (!DEMO && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   });

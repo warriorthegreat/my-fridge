@@ -15,6 +15,8 @@
 </head>
 <body>
 
+<p class="demo-bar" data-demo-only hidden>範例資料，不會儲存</p>
+
 <!-- ───────── 冰箱清單 ───────── -->
 <section id="view-list" class="view is-active">
   <header class="topbar">
@@ -58,9 +60,9 @@
   </header>
 
   <div class="tabs" id="add-tabs">
-    <button type="button" class="tab is-active" data-pane="pane-image">上傳圖片</button>
+    <button type="button" class="tab is-active" data-demo-hide data-pane="pane-image">上傳圖片</button>
     <button type="button" class="tab" data-pane="pane-shortcut">捷徑</button>
-    <button type="button" class="tab" data-pane="pane-paste">貼上文字</button>
+    <button type="button" class="tab" data-demo-hide data-pane="pane-paste">貼上文字</button>
     <button type="button" class="tab" data-pane="form-add">手動輸入</button>
   </div>
 
@@ -87,10 +89,12 @@
 
   <div id="pane-shortcut" class="pane">
     <div class="form">
-      <p class="hint">在 iPhone 上用「冰箱收據」捷徑讀取截圖，再回來貼上。選「裝置端」模型時，收據內容不會離開手機。第一次使用請看設定頁的步驟。</p>
-      <button type="button" id="btn-paste-shortcut" class="primary-btn">貼上捷徑結果</button>
+      <p class="hint" data-demo-only hidden>實際使用時，iPhone 會讀出收據文字，再由手機上的小模型整理成 [品項]。下面是預先寫好的示範結果，不是模型當場產生的。其中一個價格故意寫錯，按「匯入」看 app 怎麼提醒。</p>
+      <p class="hint" data-demo-hide>在 iPhone 上用「冰箱收據」捷徑讀取截圖，再回來貼上。選「裝置端」模型時，收據內容不會離開手機。第一次使用請看設定頁的步驟。</p>
+      <button type="button" id="btn-paste-shortcut" data-demo-hide class="primary-btn">貼上捷徑結果</button>
       <label class="field">
-        <span class="field-label">或手動貼在這裡</span>
+        <span class="field-label" data-demo-hide>或手動貼在這裡</span>
+        <span class="field-label" data-demo-only hidden>捷徑結果（可以修改）</span>
         <textarea id="f-shortcut" rows="7" placeholder="林鳳營鮮乳936ml|乳製品|2|瓶|178"></textarea>
       </label>
       <button type="button" id="btn-import-shortcut" class="secondary-btn">匯入</button>
@@ -224,6 +228,7 @@
     <button type="button" id="btn-copy-prompt" class="secondary-btn">複製提示詞</button>
     <p class="hint" id="prompt-status"></p>
 
+    <div class="group" data-demo-hide>
     <h2 class="section-title">Gemini API（備用）</h2>
     <label class="field">
       <span class="field-label">API Key</span>
@@ -238,9 +243,12 @@
     <p class="hint" id="key-status"></p>
     <div id="model-list" class="model-list" hidden></div>
 
+    </div>
+
     <h2 class="section-title">各分類預設保存天數</h2>
     <div id="shelf-life-editor" class="shelf-editor"></div>
 
+    <div class="group" data-demo-hide>
     <h2 class="section-title">資料</h2>
     <button id="btn-export" class="secondary-btn">匯出備份</button>
     <button id="btn-restore" class="secondary-btn">從備份還原</button>
@@ -253,6 +261,7 @@
     <p class="hint" id="app-version"></p>
     <button id="btn-reload" class="secondary-btn">重新載入最新版</button>
     <p class="hint">只會更新程式，不會更動紀錄。</p>
+    </div>
   </div>
 </section>
 

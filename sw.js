@@ -1,11 +1,12 @@
 /* 離線快取：改版時把 VERSION 和 logic.js 的 APP_VERSION 一起加一，舊快取會自動清掉 */
-const VERSION = 'fridge-v11';
+const VERSION = 'fridge-v12';
 const SHELL = [
   './',
   './index.html',
   './style.css',
   './app.js',
   './logic.js',
+  './demo.js',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',

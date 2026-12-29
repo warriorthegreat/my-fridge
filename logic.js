@@ -1,7 +1,7 @@
 /* 計算與資料轉換：不碰畫面也不碰 localStorage，所以可以直接用 Node 測試 */
 
 /** 顯示在設定頁，要和 sw.js 的 VERSION 一致（有測試檢查） */
-export const APP_VERSION = 11;
+export const APP_VERSION = 12;
 
 export const DEFAULT_SHELF_LIFE = {
   '蔬果': 5,

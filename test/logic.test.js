@@ -2,10 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  APP_VERSION, DEFAULT_SHELF_LIFE, addDays, daysBetween, expiryLabel, numberOrNull, hasPrice,
+  APP_VERSION, DEFAULT_SHELF_LIFE, addDays, daysBetween, expiryLabel, numberOrNull, hasPrice, isoToDateStr,
   summarize, toDraft, buildCsv, buildShortcutPrompt, parseShortcutText, priceInSource, sourceLineFor,
   buildBackup, readBackup,
 } from '../logic.js';
+import { isDemo, buildDemoItems, DEMO_SHORTCUT } from '../demo.js';
 
 const item = (over) => ({
   name: '番茄', category: '蔬果', quantity: 1, unit: '盒', price: 100,
@@ -242,4 +243,34 @@ test('壞掉的紀錄略過並計數', () => {
 test('設定頁的版本和離線快取的版本一致', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   assert.match(sw, new RegExp(`'fridge-v${APP_VERSION}'`));
+});
+
+/* 範例模式 */
+test('只有 ?demo=1 才會進入範例模式', () => {
+  assert.equal(isDemo('?demo=1'), true);
+  assert.equal(isDemo(''), false);
+  assert.equal(isDemo('?demo=0'), false);
+});
+
+test('範例資料的日期跟著今天走，而且三種狀態都有', () => {
+  for (const today of ['2026-12-29', '2028-03-01']) {
+    const items = buildDemoItems(today);
+    assert.equal(new Set(items.map((it) => it.id)).size, items.length);
+    assert.deepEqual([...new Set(items.map((it) => it.status))].sort(), ['discarded', 'in_fridge', 'used']);
+    for (const it of items) {
+      assert.ok(Object.hasOwn(DEFAULT_SHELF_LIFE, it.category));
+      assert.ok(it.bought <= today);
+      if (it.status === 'in_fridge') assert.ok(it.expiry >= today);
+      else assert.ok(isoToDateStr(it.removedAt) >= it.bought && isoToDateStr(it.removedAt) <= today);
+    }
+  }
+});
+
+test('範例收據會示範排除非食品與價格提醒', () => {
+  const { rows, excluded, skipped, source } = parseShortcutText(DEMO_SHORTCUT);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(excluded, ['環保垃圾袋 14L']);
+  assert.deepEqual(skipped, []);
+  assert.deepEqual(rows.filter((r) => !priceInSource(Number(r.price), source)).map((r) => r.name), ['香蕉']);
+  assert.ok(rows.every((r) => sourceLineFor(r.name, source)));
 });
